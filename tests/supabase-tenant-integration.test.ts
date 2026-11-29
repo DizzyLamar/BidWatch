@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { Request, Response as ExpressResponse } from 'express';
 import type { DatabaseScope } from '../backend/scoped-records';
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const anonKey = process.env.SUPABASE_ANON_KEY;
 const serviceKey = process.env.SUPABASE_SECRET_KEY;
+const databaseUrl = process.env.DB_URL || process.env.SUPABASE_DB_URL;
 
 type Context = {
   body: unknown;
@@ -27,7 +29,7 @@ type Context = {
     isPlatformAdmin: boolean;
   };
   req: Request;
-  res: Response;
+  res: ExpressResponse;
 };
 
 test('local Supabase Auth and PostgREST enforce real organisation boundaries', async t => {
@@ -72,6 +74,8 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
   const membershipIds: string[] = [];
   const profileIds: string[] = [];
   const recordIds: string[] = [];
+  const lifecyclePursuitIds: string[] = [];
+  const lifecycleCanonicalIds: string[] = [];
   let httpServer: ReturnType<ReturnType<typeof express>['listen']> | null = null;
   let apiBaseUrl = '';
   const tokens = new Map<string, string>();
@@ -111,7 +115,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         organisation_id: organisation.id,
         key: 'member',
         name: 'Member',
-        permissions: ['bids.view', 'bids.create', 'attachments.upload', 'attachments.delete'],
+        permissions: ['bids.view', 'bids.create', 'bids.edit', 'attachments.upload', 'attachments.delete'],
         is_system: true,
       })
       .select('id')
@@ -174,7 +178,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
           ...(organisationId ? { 'x-organisation-id': organisationId } : {}),
         },
       } as Request,
-      res: {} as Response,
+      res: {} as ExpressResponse,
     } satisfies Context;
 
     const authResult = await runtime.requireAuth()(ctx);
@@ -272,6 +276,154 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         },
       });
     }
+
+    async function expectJson<T>(response: globalThis.Response, expectedStatus: number): Promise<T> {
+      const body = await response.text();
+      assert.equal(response.status, expectedStatus, body);
+      return JSON.parse(body) as T;
+    }
+
+    async function expectStatus(response: globalThis.Response, expectedStatus: number): Promise<void> {
+      const body = await response.text();
+      assert.equal(response.status, expectedStatus, body);
+    }
+
+    await t.test('tenant opportunity lifecycle API enforces two-organisation isolation', async () => {
+      const legacyOpportunityId = randomUUID();
+      const canonical = await admin.from('canonical_opportunities').insert({
+        canonical_key: 'legacy:integration-test:' + legacyOpportunityId,
+        title: 'API lifecycle integration opportunity',
+        buyer_name: 'Integration Authority',
+        lifecycle_status: 'open',
+      }).select('id').single();
+      assert.ifError(canonical.error);
+      assert.ok(canonical.data?.id);
+      lifecycleCanonicalIds.push(canonical.data.id);
+      const legacyRecord = await admin.from('app_records').insert({
+        id: legacyOpportunityId,
+        table_name: 'opportunity_updates',
+        record: {
+          sourceId: 'integration-test',
+          title: 'API lifecycle integration opportunity',
+          categories: ['Cybersecurity'],
+          matchedTerms: ['penetration testing'],
+          fitLevel: 'direct',
+          relevanceScore: 82,
+          classifierVersion: 'rules-v2',
+          classificationReason: 'Integration fixture',
+        },
+        scope_type: 'organisation',
+        organisation_id: orgA,
+      });
+      assert.ifError(legacyRecord.error);
+      recordIds.push(legacyOpportunityId);
+
+      const createA = await apiRequest(userA, orgA, `/api/opportunities/${canonical.data.id}/pursuit`, {
+        method: 'POST', body: JSON.stringify({
+          classification: { fit_level: 'direct', relevance_score: 82, matched_categories: ['Cybersecurity'] },
+        }),
+      });
+      const createdA = await expectJson<{ pursuit: { id: string; state: string } }>(createA, 201);
+      assert.ok(createdA.pursuit.id);
+      lifecyclePursuitIds.push(createdA.pursuit.id);
+      assert.equal(createdA.pursuit.state, 'new');
+
+      const lifecycleMapping = await apiRequest(userA, orgA, `/api/opportunities/${legacyOpportunityId}/lifecycle`);
+      const mappingBody = await expectJson<{ canonicalOpportunityId: string; pursuit: { id: string } }>(lifecycleMapping, 200);
+      assert.equal(mappingBody.canonicalOpportunityId, canonical.data.id);
+      assert.equal(mappingBody.pursuit.id, createdA.pursuit.id);
+
+      const idempotentCreate = await apiRequest(userA, orgA, `/api/opportunities/legacy/${legacyOpportunityId}/pursuit`, {
+        method: 'POST', body: JSON.stringify({}),
+      });
+      const idempotentBody = await expectJson<{ pursuit: { id: string } }>(idempotentCreate, 201);
+      assert.equal(idempotentBody.pursuit.id, createdA.pursuit.id);
+
+      const createB = await apiRequest(userB, orgB, `/api/opportunities/${canonical.data.id}/pursuit`, {
+        method: 'POST', body: JSON.stringify({
+          classification: { fit_level: 'partner', relevance_score: 61 },
+        }),
+      });
+      const createdB = await expectJson<{ pursuit: { id: string; state: string } }>(createB, 201);
+      assert.notEqual(createdA.pursuit.id, createdB.pursuit.id);
+      lifecyclePursuitIds.push(createdB.pursuit.id);
+
+      const pursuitsA = await apiRequest(userA, orgA, '/api/opportunities/pursuits');
+      const pursuitsBodyA = await expectJson<{ pursuits: Array<{ id: string; organisation_id: string }> }>(pursuitsA, 200);
+      assert.ok(pursuitsBodyA.pursuits.some(item => item.id === createdA.pursuit.id));
+      assert.ok(pursuitsBodyA.pursuits.every(item => item.organisation_id === orgA));
+      const pursuitsB = await apiRequest(userB, orgB, '/api/opportunities/pursuits');
+      const pursuitsBodyB = await expectJson<{ pursuits: Array<{ id: string; organisation_id: string }> }>(pursuitsB, 200);
+      assert.ok(pursuitsBodyB.pursuits.some(item => item.id === createdB.pursuit.id));
+      assert.ok(pursuitsBodyB.pursuits.every(item => item.organisation_id === orgB));
+      const invalidPursuitCursor = await apiRequest(userA, orgA, '/api/opportunities/pursuits?cursor=not-json');
+      await expectStatus(invalidPursuitCursor, 400);
+
+      const crossTenantUpdate = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'watching' }),
+      });
+      await expectStatus(crossTenantUpdate, 404);
+
+      const classificationUpdate = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/classification`, {
+        method: 'PATCH', body: JSON.stringify({
+          classification: { relevance_score: 91, matched_terms: ['penetration testing'] },
+        }),
+      });
+      await expectStatus(classificationUpdate, 200);
+      const persistedAfterClassification = await admin.from('organisation_opportunities')
+        .select('state,relevance_score').eq('id', createdA.pursuit.id).single();
+      assert.ifError(persistedAfterClassification.error);
+      assert.equal(persistedAfterClassification.data.state, 'new');
+      assert.equal(Number(persistedAfterClassification.data.relevance_score), 91);
+
+      for (const state of ['watching', 'qualifying', 'pursuing']) {
+        const transition = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
+          method: 'PATCH', body: JSON.stringify({ state }),
+        });
+        await expectStatus(transition, 200);
+      }
+
+      const crossTenantConversion = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'converted', tenderId: tenderB }),
+      });
+      await expectStatus(crossTenantConversion, 403);
+
+      const conversion = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'converted', tenderId: tenderA }),
+      });
+      await expectStatus(conversion, 200);
+
+      const eventsA = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/events`);
+      const eventsBodyA = await expectJson<{ events: Array<{ event_type: string; organisation_id: string }> }>(eventsA, 200);
+      assert.ok(eventsBodyA.events.some(event => event.event_type === 'converted'));
+      assert.ok(eventsBodyA.events.every(event => event.organisation_id === orgA));
+
+      const eventsB = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/events`);
+      const eventsBodyB = await expectJson<{ events: unknown[] }>(eventsB, 200);
+      assert.equal(eventsBodyB.events.length, 0, 'tenant B must not see tenant A audit events');
+
+      const dismiss = await apiRequest(userB, orgB, `/api/opportunities/${createdB.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'dismissed', reason: 'Outside delivery capability' }),
+      });
+      await expectStatus(dismiss, 200);
+      const restore = await apiRequest(userB, orgB, `/api/opportunities/${createdB.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'new', reason: 'Reconsidered' }),
+      });
+      await expectStatus(restore, 200);
+
+      const persistedRestore = await admin.from('organisation_opportunities')
+        .select('state,dismissed_at').eq('id', createdB.pursuit.id).single();
+      assert.ifError(persistedRestore.error);
+      assert.equal(persistedRestore.data.state, 'new');
+      assert.equal(persistedRestore.data.dismissed_at, null);
+
+      const auditMutation = await admin.from('organisation_opportunity_events')
+        .update({ reason: 'tampered' }).eq('organisation_opportunity_id', createdA.pursuit.id);
+      assert.ok(auditMutation.error, 'audit events must reject updates');
+
+      // Append-only audit rows intentionally prevent fixture deletion. These
+      // isolated records live only in the disposable local Supabase CI project.
+    });
 
     await t.test('organisation administrators can invite, accept, change roles, suspend, reactivate and remove members', async t => {
       const { data: ownerRole, error: ownerRoleLookupError } = await admin.from('organisation_roles')
@@ -396,7 +548,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       params: {},
       query: {},
       req: { headers: { authorization: 'Bearer invalid-token' } } as Request,
-      res: {} as Response,
+      res: {} as ExpressResponse,
     } satisfies Context;
     const invalidAuth = await runtime.requireAuth()(invalidCtx);
     assert.equal((invalidAuth as { status?: number })?.status, 401);
@@ -425,7 +577,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.equal(result, undefined);
       assert.equal(ctx.organisation?.id, orgA);
       assert.equal(ctx.organisation?.roleKey, 'member');
-      assert.deepEqual(ctx.organisation?.permissions, ['bids.view', 'bids.create', 'attachments.upload', 'attachments.delete']);
+      assert.deepEqual(ctx.organisation?.permissions, ['bids.view', 'bids.create', 'bids.edit', 'attachments.upload', 'attachments.delete']);
       assert.deepEqual(currentScope, { kind: 'organisation', organisationId: orgA, legacyStorage: false });
     });
 
@@ -810,7 +962,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       const ctx = {
         body: {}, params: {}, query: {},
         req: { headers: {} } as Request,
-        res: {} as Response,
+        res: {} as ExpressResponse,
       } satisfies Context;
       const result = await resolveOrganisation(ctx);
       assert.equal((result as { status?: number })?.status, 401);
@@ -831,6 +983,27 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         const folder = `organisations/${organisationId}/tenders/${tenderId}`;
         const { data: objects } = await admin.storage.from('bidwatch').list(folder, { limit: 100 });
         if (objects?.length) await admin.storage.from('bidwatch').remove(objects.map(object => `${folder}/${object.name}`));
+      }
+    }
+    if (organisationIds.length) {
+      assert.ok(databaseUrl, 'DB_URL is required to clean up lifecycle fixtures in the disposable local database.');
+      const localHost = new URL(databaseUrl!).hostname;
+      assert.ok(['127.0.0.1', 'localhost', '::1'].includes(localHost), 'Refusing lifecycle fixture cleanup against a remote database.');
+      const tenantIds = organisationIds.map(id => {
+        assert.match(id, /^[0-9a-f-]{36}$/i);
+        return `'${id}'`;
+      }).join(',');
+      execFileSync('psql', [databaseUrl!, '-v', 'ON_ERROR_STOP=1', '-c', `
+        begin;
+        alter table public.organisation_opportunity_events disable trigger organisation_opportunity_events_append_only;
+        delete from public.organisation_opportunity_events where organisation_id in (${tenantIds});
+        alter table public.organisation_opportunity_events enable trigger organisation_opportunity_events_append_only;
+        delete from public.organisation_opportunities where organisation_id in (${tenantIds});
+        commit;
+      `], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      if (lifecycleCanonicalIds.length) {
+        const { error } = await admin.from('canonical_opportunities').delete().in('id', lifecycleCanonicalIds);
+        if (error) throw error;
       }
     }
     for (const organisationId of organisationIds) {
