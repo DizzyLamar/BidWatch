@@ -79,10 +79,12 @@ export function matchOpportunityToOrganisation(
     : 0;
   const categories = boundedList(base.categories, 100, 120);
   const categoryText = normalize(evidence.category);
+  // Bound each untrusted evidence field before concatenation, not only after
+  // joining, so a single oversized source field cannot force a huge allocation.
   const searchable = normalize([
     evidence.title, evidence.description, evidence.buyerName,
     evidence.geography, evidence.category,
-  ].filter(Boolean).join(' '));
+  ].map(value => String(value ?? '').slice(0, 20000)).filter(Boolean).join(' '));
   const buyer = normalize(evidence.buyerName);
 
   const excludedCategories = boundedList(profile.excludedCategories);
