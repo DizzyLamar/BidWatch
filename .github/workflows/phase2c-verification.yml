@@ -5,15 +5,13 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: ['phase-2c/**']
 
 permissions:
   contents: read
 
 concurrency:
   group: phase2c-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -49,6 +47,8 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(npx supabase status -o env)"
+          export DB_URL="$DB_URL"
+          export SUPABASE_DB_URL="$DB_URL"
           export SUPABASE_URL="$API_URL"
           export SUPABASE_ANON_KEY="$ANON_KEY"
           export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
