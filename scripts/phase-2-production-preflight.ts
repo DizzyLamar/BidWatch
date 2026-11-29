@@ -262,18 +262,18 @@ function getCurrentGitSha(): string {
 export function assessPreflight(report: any) {
   const expectedVersions = [...REQUIRED_MIGRATIONS];
   const appliedVersions = Array.isArray(report.migrationVersions) ? report.migrationVersions : [];
-  const missingMigrations = expectedVersions.filter(version => !appliedVersions.includes(version));
+  const missingMigrations: string[] = expectedVersions.filter(version => !appliedVersions.includes(version));
   const tables = Array.isArray(report.schema?.tables) ? report.schema.tables : [];
   const tableByName = new Map(tables.map((table: any) => [table.name, table]));
-  const missingTables = REQUIRED_TABLES.filter(name => !(tableByName.get(name) as any)?.exists);
-  const rlsDisabledTables = tables.filter((table: any) => table.exists && !table.rlsEnabled).map((table: any) => table.name);
-  const publicGrants = tables.filter((table: any) => table.exists && (table.anonAccess || table.authenticatedAccess)).map((table: any) => table.name);
-  const missingServiceRoleSelect = tables.filter((table: any) => table.exists && !table.serviceRoleSelect).map((table: any) => table.name);
-  const missingIndexes = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
-  const missingConstraints = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
+  const missingTables: string[] = REQUIRED_TABLES.filter(name => !(tableByName.get(name) as any)?.exists);
+  const rlsDisabledTables: string[] = tables.filter((table: any) => table.exists && !table.rlsEnabled).map((table: any) => table.name);
+  const publicGrants: string[] = tables.filter((table: any) => table.exists && (table.anonAccess || table.authenticatedAccess)).map((table: any) => table.name);
+  const missingServiceRoleSelect: string[] = tables.filter((table: any) => table.exists && !table.serviceRoleSelect).map((table: any) => table.name);
+  const missingIndexes: string[] = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
+  const missingConstraints: string[] = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
   const legacy = report.legacy || {};
   const organisationReady = report.organisation?.legacyWorkspaceMatch === true && report.organisation?.active === true;
-  const dataBlockers = [
+  const dataBlockers: string[] = [
     ...(!organisationReady ? ['legacy_organisation_missing_or_inactive'] : []),
     ...(Number(legacy.updatesNotOrganisationScoped || 0) ? ['updates_not_organisation_scoped'] : []),
     ...(Number(legacy.updatesMissingSourceId || 0) ? ['updates_missing_source_id'] : []),
