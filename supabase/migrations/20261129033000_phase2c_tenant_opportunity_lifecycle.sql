@@ -92,6 +92,9 @@ begin
   if p_organisation_id is null or p_actor_user_id is null then
     raise exception 'verified organisation and actor are required' using errcode = '22023';
   end if;
+  if p_classification is null or jsonb_typeof(p_classification) <> 'object' then
+    raise exception 'classification must be a JSON object' using errcode = '22023';
+  end if;
   if not exists (
     select 1 from public.organisation_members m
     where m.organisation_id = p_organisation_id
