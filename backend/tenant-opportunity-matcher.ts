@@ -82,9 +82,9 @@ export function matchOpportunityToOrganisation(
   ].filter(Boolean).join(' '));
   const buyer = normalize(evidence.buyerName);
 
-  const excludedCategories = unique((profile.excludedCategories || []).map(normalize));
-  const excludedTerms = unique((profile.excludedTerms || []).map(normalize));
-  const excludedBuyers = unique((profile.excludedBuyers || []).map(normalize));
+  const excludedCategories = unique((profile.excludedCategories || []).map(normalize).filter(Boolean));
+  const excludedTerms = unique((profile.excludedTerms || []).map(normalize).filter(Boolean));
+  const excludedBuyers = unique((profile.excludedBuyers || []).map(normalize).filter(Boolean));
   const categoryExclusions = categories.filter(category => excludedCategories.includes(normalize(category))
     || (categoryText && excludedCategories.includes(categoryText)));
   const termExclusions = excludedTerms.filter(term => containsTerm(searchable, term));
@@ -92,7 +92,9 @@ export function matchOpportunityToOrganisation(
 
   const baseResult = {
     relevanceScore: score,
-    profileVersion: Math.max(1, Math.trunc(profile.profileVersion || 1)),
+    profileVersion: Number.isFinite(profile.profileVersion)
+      ? Math.max(1, Math.trunc(profile.profileVersion))
+      : 1,
     classifierVersion,
     matchedCategories: categories,
     matchedTerms: unique(base.matchedTerms),
@@ -114,14 +116,17 @@ export function matchOpportunityToOrganisation(
     };
   }
 
-  const configuredCategories = unique((profile.capabilityCategories || []).map(normalize));
-  const configuredTerms = unique((profile.capabilityTerms || []).map(normalize));
+  const configuredCategories = unique((profile.capabilityCategories || []).map(normalize).filter(Boolean));
+  const configuredTerms = unique((profile.capabilityTerms || []).map(normalize).filter(Boolean));
   const categoryMatches = categories.filter(category => configuredCategories.includes(normalize(category)));
   const termMatches = configuredTerms.filter(term => containsTerm(searchable, term));
   const hasPositivePreferences = configuredCategories.length > 0 || configuredTerms.length > 0;
   const positiveMatch = !hasPositivePreferences || categoryMatches.length > 0 || termMatches.length > 0;
 
-  if (score < Math.max(0, Math.min(100, profile.minimumRelevanceScore ?? 0))) {
+  const minimumScore = Number.isFinite(profile.minimumRelevanceScore)
+    ? Math.max(0, Math.min(100, profile.minimumRelevanceScore as number))
+    : 0;
+  if (score < minimumScore) {
     return {
       ...baseResult,
       decision: 'insufficient_evidence',
@@ -156,8 +161,8 @@ export function matchOpportunityToOrganisation(
   const preferenceSignals = [
     ...(categoryMatches.length ? ['capability_category'] : []),
     ...(termMatches.length ? ['capability_term'] : []),
-    ...(profile.preferredBuyers || []).some(name => buyer && buyer.includes(normalize(name))) ? ['preferred_buyer'] : [],
-    ...(profile.geographies || []).some(place => normalize(evidence.geography).includes(normalize(place))) ? ['preferred_geography'] : [],
+    ...(profile.preferredBuyers || []).some(name => normalize(name) && buyer && buyer.includes(normalize(name))) ? ['preferred_buyer'] : [],
+    ...(profile.geographies || []).some(place => normalize(place) && normalize(evidence.geography).includes(normalize(place))) ? ['preferred_geography'] : [],
   ];
   const fitLevel = partnerOnly ? 'partner'
     : categories.some(category => DIRECT_CATEGORIES.has(category)) || termMatches.length ? 'direct'
