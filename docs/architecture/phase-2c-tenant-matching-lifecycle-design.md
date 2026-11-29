@@ -1,6 +1,6 @@
 # Phase 2C: tenant-specific matching and lifecycle design
 
-**Status:** Design proposal for review; no runtime or database changes
+**Status:** Implemented in the Phase 2C stack; production rollout remains gated
 **Baseline:** Phase 2A canonical schema and Phase 2B local-only migration tooling
 **Depends on:** PR #16 shadow comparison and isolated reconciliation
 **Scope:** Define how a canonical procurement opportunity becomes an organisation-specific match and how that organisation manages its pursuit.
@@ -188,3 +188,69 @@ All writes should be transactional (RPC or equivalent database transaction bound
 - No automatic conversion into bids/tenders.
 - No transfer of one tenant's notes, owner, qualification or lifecycle to another tenant.
 - No new organisation onboarding until the tenant profile and support boundaries are tested.
+
+
+## 11. Implemented lifecycle service
+
+The Phase 2C implementation is tracked in PR #19 and adds:
+
+- `backend/tenant-opportunity-matcher.ts`: pure, bounded tenant matching over the existing baseline classification.
+- `backend/tenant-opportunity-lifecycle.ts`: tenant-scoped service; organisation scope and actor identity are injected from verified request context.
+- `supabase/migrations/20261129033000_phase2c_tenant_opportunity_lifecycle.sql`: backend-only audit table, composite tenant/parent key, append-only trigger, and atomic `manage_organisation_opportunity` RPC.
+- `tests/tenant-opportunity-lifecycle.test.ts`: service input validation and tenant-scope unit tests.
+- `supabase/tests/phase2c_tenant_opportunity_lifecycle.sql`: rollback-only two-tenant database integration scenario.
+
+The RPC is security-invoker and executable only by `service_role`. It verifies active organisation membership and organisation status, scopes every opportunity lookup by organisation, preserves lifecycle fields during classification updates, validates same-organisation tender ownership before conversion, and writes the audit event in the same transaction as the state mutation.
+
+### Local verification
+
+After starting the local Supabase stack and applying migrations locally:
+
+```bash
+eval "$(npx supabase status -o env)"
+npm run typecheck
+npm test
+npm run test:integration
+```
+
+The lifecycle SQL test reads the local CLI `DB_URL` (or `SUPABASE_DB_URL`), rejects non-loopback database hosts, and wraps all fixture writes in a transaction that is rolled back. It must not be pointed at a hosted project.
+
+This implementation does not enable production reads/writes, perform a backfill, alter Data API exposure, or switch the active UI.
+
+
+## 12. API and UI integration
+
+The backend now exposes authenticated organisation-scoped routes:
+
+- `GET /api/opportunities/pursuits` — bounded tenant-only pursuit listing.
+- `GET /api/opportunities/:legacyId/lifecycle` — resolves a tenant-owned legacy discovery record to its safe legacy canonical key and returns only that organisation's pursuit.
+- `POST /api/opportunities/legacy/:legacyId/pursuit` — creates the tenant pursuit using classification stored on the tenant-owned discovery record; clients cannot supply a tenant or actor.
+- `PATCH /api/opportunities/:id/classification` — updates only classification fields.
+- `PATCH /api/opportunities/:id/state` — applies a validated transition and optional same-tenant tender conversion.
+- `GET /api/opportunities/:id/events` — returns a bounded, tenant-filtered event history.
+
+All routes use the existing authenticated user, selected active organisation and permission middleware. The lifecycle service additionally verifies the request scope and permission before using the server-side Supabase client. Cross-tenant known-ID updates return not found; cross-tenant tender conversion is forbidden.
+
+The discovery detail now contains an organisation workflow panel for canonicalised records, with track, watch, qualify, pursue, dismiss, restore, convert-to-existing-tender and decision-history actions. A separate organisation pipeline shows the active tenant's tracked pursuits. Records without a safe canonical identity remain untrackable in this panel; the UI does not invent or fuzzy-merge canonical identities.
+
+### Verification scenarios added
+
+- Real authenticated HTTP requests create independent pursuit rows for two organisations against one canonical opportunity.
+- A tenant cannot list or mutate another tenant's pursuit.
+- Classification updates preserve lifecycle state.
+- A tenant cannot convert to another organisation's tender; a same-organisation tender succeeds.
+- Dismissal and restoration clear the dismissal timestamp.
+- Audit history is visible only within its owning organisation and cannot be updated.
+- Legacy discovery-to-canonical mapping is deterministic and tenant-scoped.
+- The integration test tears down its append-only fixtures only inside a disposable loopback Supabase database; it temporarily disables the append-only trigger only for fixture cleanup after immutability assertions have run.
+
+These changes remain unmerged and un-deployed. Production migration, backfill, read/write cutover and Storage operations remain blocked pending a verified restorable backup, recovery rehearsal and explicit release approval.
+## 10. Phase 2C implementation boundaries
+
+The Phase 2C lifecycle implementation intentionally supports only authenticated, user-attributed tenant pursuit operations. Its audit table requires a non-null actor_user_id, and the lifecycle service derives that identity from verified authentication context. It does not emit automated/system-actor events; any future background lifecycle writer must first define a stable actor type and identifier and add an explicit schema/API contract for it.
+
+Phase 2C does not implement canonical opportunity merge or split operations. No pursuit reassignment is performed. If canonical merge/split support is introduced later, it must be a separately reviewed operation with an explicit per-tenant collision-resolution workflow that preserves state, owner, conversion references and complete audit history. It must not silently rewrite tenant decisions.
+
+Phase 2C does not implement tenant matching-profile create/update operations. Profile versioning and profile-change audit events therefore remain outside this delivery; a future profile-management feature must add an immutable actor-and-time record for profile edits independently of later reclassification events.
+
+The event table enforces tenant ownership relationally: (organisation_id, organisation_opportunity_id) references the matching (organisation_id, id) pair on organisation_opportunities. This prevents an event for one organisation from referencing another organisation's pursuit, including service-role writes.
