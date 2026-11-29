@@ -164,3 +164,19 @@ test('buyer and geography preferences use phrase boundaries rather than arbitrar
   assert.equal(result.decision, 'matched');
   assert.deepEqual(result.preferenceSignals, ['capability_category']);
 });
+
+
+test('partner-only opportunities require explicit opt-in', () => {
+  const result = matchOpportunityToOrganisation({
+    title: 'Supply of laptops and ICT equipment',
+    category: 'ICT Hardware',
+  }, {
+    relevanceScore: 45,
+    categories: ['ICT Hardware'],
+    matchedTerms: ['laptops'],
+    fitLevel: 'partner',
+    reason: 'Hardware opportunity',
+  }, profile({ capabilityCategories: ['ICT Hardware'] }));
+  assert.equal(result.decision, 'excluded');
+  assert.deepEqual(result.reasonCodes, ['partner_opportunities_disabled']);
+});
