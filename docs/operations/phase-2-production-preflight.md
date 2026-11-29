@@ -34,8 +34,8 @@ Then set the following values in the current shell. Do not use shell tracing (`s
 ```bash
 export PHASE2_PREFLIGHT_CONFIRM=READ_ONLY_PRODUCTION_PREFLIGHT
 export PHASE2_PREFLIGHT_PROJECT_REF=morqfszgazeotndgbvfl
-export PHASE2_PREFLIGHT_ORGANISATION_ID=<legacy-workspace-uuid>
-export PHASE2_PREFLIGHT_RELEASE_SHA=<exact-40-character-release-sha>
+export PHASE2_PREFLIGHT_ORGANISATION_ID=ab7201fc-e956-4d6c-8063-161f7d8cf87a
+export PHASE2_PREFLIGHT_RELEASE_SHA="$(git rev-parse HEAD)"
 export PHASE2_PREFLIGHT_DATABASE_URL='postgresql://postgres:<database-password>@db.morqfszgazeotndgbvfl.supabase.co:5432/postgres?sslmode=require'
 
 npm run phase2:production-preflight
