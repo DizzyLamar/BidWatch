@@ -954,7 +954,6 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         commit;
       `], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       if (lifecycleCanonicalIds.length) {
-        const canonicalIds = lifecycleCanonicalIds.map(id => { assert.match(id, /^[0-9a-f-]{36}$/i); return `'${id}'`; }).join(',');
         const { error } = await admin.from('canonical_opportunities').delete().in('id', lifecycleCanonicalIds);
         if (error) throw error;
       }
