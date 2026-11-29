@@ -341,6 +341,17 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.notEqual(createdA.pursuit.id, createdB.pursuit.id);
       lifecyclePursuitIds.push(createdB.pursuit.id);
 
+      const pursuitsA = await apiRequest(userA, orgA, '/api/opportunities/pursuits');
+      assert.equal(pursuitsA.status, 200, await pursuitsA.text());
+      const pursuitsBodyA = await pursuitsA.json() as { pursuits: Array<{ id: string; organisation_id: string }> };
+      assert.ok(pursuitsBodyA.pursuits.some(item => item.id === createdA.pursuit.id));
+      assert.ok(pursuitsBodyA.pursuits.every(item => item.organisation_id === orgA));
+      const pursuitsB = await apiRequest(userB, orgB, '/api/opportunities/pursuits');
+      assert.equal(pursuitsB.status, 200, await pursuitsB.text());
+      const pursuitsBodyB = await pursuitsB.json() as { pursuits: Array<{ id: string; organisation_id: string }> };
+      assert.ok(pursuitsBodyB.pursuits.some(item => item.id === createdB.pursuit.id));
+      assert.ok(pursuitsBodyB.pursuits.every(item => item.organisation_id === orgB));
+
       const crossTenantUpdate = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/state`, {
         method: 'PATCH', body: JSON.stringify({ state: 'watching' }),
       });
