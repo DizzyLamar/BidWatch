@@ -142,7 +142,10 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
 test('assessment fails closed until restoration and separate approvals exist', () => {
   const result = assessPreflight(readyReport());
   assert.equal(result.schemaReady, true);
-  assert.equal(result.dataReady, true);
+  assert.equal(result.dataChecksClear, true);
+  assert.equal(result.dataChecksClear, false);
+  assert.equal(result.dataReady, false);
+  assert.ok(result.blockers.includes('full_legacy_dry_run_required_before_backfill'));
   assert.equal(result.restoreRehearsalVerified, false);
   assert.equal(result.productionReady, false);
   assert.ok(result.blockers.includes('restore_rehearsal_not_verified'));
