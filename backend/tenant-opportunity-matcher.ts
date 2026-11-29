@@ -90,8 +90,10 @@ export function matchOpportunityToOrganisation(
   const excludedCategories = boundedList(profile.excludedCategories);
   const excludedTerms = boundedList(profile.excludedTerms);
   const excludedBuyers = boundedList(profile.excludedBuyers);
-  const categoryExclusions = categories.filter(category => excludedCategories.includes(normalize(category))
-    || (categoryText && excludedCategories.includes(categoryText)));
+  const categoryExclusions = [...new Set([
+    ...categories.filter(category => excludedCategories.includes(normalize(category))),
+    ...(categoryText && excludedCategories.includes(categoryText) ? [categoryText] : []),
+  ])];
   const termExclusions = excludedTerms.filter(term => containsTerm(searchable, term));
   const buyerExclusions = excludedBuyers.filter(name => buyer && containsTerm(buyer, name));
 
