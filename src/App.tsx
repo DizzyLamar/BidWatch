@@ -1142,6 +1142,7 @@ function OrganisationOnboarding({ email, error, onCreate, onSignOut }: {
               {COUNTRY_OPTIONS.map(country => <option key={country} value={country}>{country}</option>)}
             </select>
           </label>
+          {formError && <div className="form-error" role="alert">{formError}</div>}
           <button className="organisation-gate__continue" style={{ width: '100%', marginTop: 18 }} onClick={() => {
             if (details.name.trim().length < 2) return setFormError('Enter an organisation name with at least 2 characters.');
             if (!details.country) return setFormError('Choose a country.');
