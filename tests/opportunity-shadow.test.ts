@@ -72,36 +72,69 @@ test('unmatched canonical count includes every canonical row without a legacy id
 });
 
 
-test('legacy inventory pagination traverses more than the PostgREST 1,000-row cap', async () => {
-  const records = Array.from({ length: 1205 }, (_, id) => ({ id, sourceId: 'ppda', state: 'new' }));
-  const calls: Array<{ limit: number; offset: number }> = [];
-  const result = await readPagedLegacyInventory(async ({ limit, offset }) => {
-    calls.push({ limit, offset });
-    // Model a PostgREST server that never returns more than its configured
-    // maximum, even when the caller asks for more.
-    return { items: records.slice(offset, offset + Math.min(limit, 1000)) };
-  }, { maxRecords: 5000, pageSize: 500 });
+type InventoryRecord = { id: string; createdAt: string; sourceId?: string; state?: string };
+
+function keysetList(records: InventoryRecord[], onFirstPage?: () => void) {
+  let first = true;
+  return async ({ limit, cursor }: { limit: number; cursor?: { createdAt: string; id: string } }) => {
+    const ordered = [...records].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    const eligible = cursor
+      ? ordered.filter(item => item.createdAt < cursor.createdAt
+        || (item.createdAt === cursor.createdAt && item.id < cursor.id))
+      : ordered;
+    const selected = eligible.slice(0, limit + 1);
+    const items = selected.slice(0, limit);
+    const last = items[items.length - 1];
+    if (first) {
+      first = false;
+      onFirstPage?.();
+    }
+    return {
+      items,
+      nextCursor: selected.length > limit && last
+        ? { createdAt: last.createdAt, id: last.id }
+        : null,
+    };
+  };
+}
+
+test('legacy inventory uses stable keyset pages when new records arrive during traversal', async () => {
+  const records: InventoryRecord[] = Array.from({ length: 1205 }, (_, id) => ({
+    id: `legacy-${String(id).padStart(4, '0')}`,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, id)).toISOString(),
+    sourceId: 'ppda',
+    state: 'new',
+  }));
+  const result = await readPagedLegacyInventory(
+    keysetList(records, () => records.push({
+      id: 'new-arrival',
+      createdAt: new Date(Date.UTC(2027, 0, 1)).toISOString(),
+    })),
+    { maxRecords: 5000, pageSize: 500 },
+  );
   assert.equal(result.items.length, 1205);
   assert.equal(result.complete, true);
-  assert.deepEqual(calls.map(call => call.offset), [0, 500, 1000]);
+  assert.equal(new Set(result.items.map(item => item.id)).size, 1205);
+  assert.ok(!result.items.some(item => item.id === 'new-arrival'));
 });
 
 test('legacy inventory is incomplete when the configured comparison bound is exceeded', async () => {
-  const records = Array.from({ length: 5001 }, (_, id) => ({ id }));
-  const result = await readPagedLegacyInventory(
-    async ({ limit, offset }) => ({ items: records.slice(offset, offset + limit) }),
-    { maxRecords: 5000, pageSize: 500 },
-  );
+  const records: InventoryRecord[] = Array.from({ length: 5001 }, (_, id) => ({
+    id: `legacy-${id}`,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, id)).toISOString(),
+  }));
+  const result = await readPagedLegacyInventory(keysetList(records), { maxRecords: 5000, pageSize: 500 });
   assert.equal(result.items.length, 5000);
   assert.equal(result.complete, false);
 });
 
 test('legacy inventory reports an exactly-full bounded inventory as complete', async () => {
-  const records = Array.from({ length: 5000 }, (_, id) => ({ id }));
-  const result = await readPagedLegacyInventory(
-    async ({ limit, offset }) => ({ items: records.slice(offset, offset + limit) }),
-    { maxRecords: 5000, pageSize: 500 },
-  );
+  const records: InventoryRecord[] = Array.from({ length: 5000 }, (_, id) => ({
+    id: `legacy-${id}`,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, id)).toISOString(),
+  }));
+  const result = await readPagedLegacyInventory(keysetList(records), { maxRecords: 5000, pageSize: 500 });
   assert.equal(result.items.length, 5000);
   assert.equal(result.complete, true);
 });
