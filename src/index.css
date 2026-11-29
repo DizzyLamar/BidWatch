@@ -16,6 +16,7 @@
 .opportunity-pursuit-board h2 { margin:0 0 3px; font-size:15px; }
 .opportunity-pursuit-board p { margin:0; color:var(--ui-text-secondary); font-size:12px; }
 .opportunity-pursuit-list { display:grid; }
+.opportunity-pursuit-more { justify-self:start; min-height:32px; font-size:11px; }
 .opportunity-pursuit-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:14px; padding:10px 2px; border-top:1px solid var(--ui-border-soft); }
 .opportunity-pursuit-row > div { display:grid; gap:3px; min-width:0; }
 .opportunity-pursuit-row b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
