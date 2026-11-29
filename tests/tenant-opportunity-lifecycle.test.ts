@@ -41,7 +41,7 @@ test('create derives tenant and actor from trusted context, not caller arguments
   const client = fakeClient();
   const service = createTenantOpportunityLifecycleService(
     client, () => ({ kind: 'organisation', organisationId: organisationA }),
-    () => actorA,
+    () => actorA, () => true,
   );
   await service.create(canonicalId, { fit_level: 'direct', relevance_score: 82, matched_categories: ['Cybersecurity'] });
   assert.equal(client.calls.length, 1);
@@ -56,7 +56,7 @@ test('classification updates and lifecycle transitions are delegated to atomic R
   const client = fakeClient();
   const service = createTenantOpportunityLifecycleService(
     client, () => ({ kind: 'organisation', organisationId: organisationA }),
-    () => actorA,
+    () => actorA, () => true,
   );
   await service.updateClassification(pursuitId, { relevance_score: 65 });
   await service.transition(pursuitId, 'dismissed', { reason: 'Outside delivery capability' });
@@ -70,10 +70,10 @@ test('classification updates and lifecycle transitions are delegated to atomic R
 
 test('scope or actor absence blocks writes before database access', async () => {
   const client = fakeClient();
-  const missingScope = createTenantOpportunityLifecycleService(client, () => null, () => actorA);
+  const missingScope = createTenantOpportunityLifecycleService(client, () => null, () => actorA, () => true);
   await assert.rejects(missingScope.create(canonicalId), /verified active organisation scope/);
   const missingActor = createTenantOpportunityLifecycleService(
-    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => null,
+    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => null, () => true,
   );
   await assert.rejects(missingActor.transition(pursuitId, 'watching'), /verified authenticated actor/);
   assert.equal(client.calls.length, 0);
