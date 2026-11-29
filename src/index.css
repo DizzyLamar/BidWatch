@@ -116,6 +116,12 @@
 }
 @media (max-width: 767px) {
   .opportunity-card { flex-direction: column; gap: 14px; }
+  .opportunity-pursuit-row { grid-template-columns:minmax(0,1fr) auto; }
+  .opportunity-pursuit-row > small { grid-column:1 / -1; }
+  .opportunity-lifecycle-head { flex-direction:column; }
+  .opportunity-lifecycle-actions { align-items:stretch; }
+  .opportunity-lifecycle-actions > * { flex:1 1 auto; }
+  .opportunity-lifecycle-actions select { min-width:100%; }
   .opportunity-card-actions { width: 100%; }
   .opportunity-card-actions button { flex: 1; min-height: 44px; }
   .opportunity-source-head { align-items: flex-start; }
