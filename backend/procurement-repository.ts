@@ -268,6 +268,21 @@ export function createProcurementReadRepository(
       if (error) throw new Error(error.message);
       return (data || null) as ProcurementOpportunityRow | null;
     },
+
+    async getOrganisationOpportunityByCanonicalId(canonicalOpportunityId: string): Promise<ProcurementOpportunityRow | null> {
+      const organisationId = activeOrganisationId(getScope);
+      if (!UUID_PATTERN.test(canonicalOpportunityId)) return null;
+
+      const { data, error } = await database()
+        .from('organisation_opportunities')
+        .select(OPPORTUNITY_SELECT)
+        .eq('organisation_id', organisationId)
+        .eq('canonical_opportunity_id', canonicalOpportunityId)
+        .maybeSingle();
+
+      if (error) throw new Error(error.message);
+      return (data || null) as ProcurementOpportunityRow | null;
+    },
   };
 }
 
