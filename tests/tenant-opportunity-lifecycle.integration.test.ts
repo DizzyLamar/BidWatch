@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const databaseUrl = process.env.SUPABASE_DB_URL;
+const databaseUrl = process.env.SUPABASE_DB_URL || process.env.DB_URL;
 
 test('local Supabase enforces two-tenant opportunity lifecycle isolation', {
   skip: !databaseUrl ? 'Set SUPABASE_DB_URL to a disposable local Supabase database.' : false,
