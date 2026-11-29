@@ -41,11 +41,11 @@ export type TenantMatchResult = {
 };
 
 const DIRECT_CATEGORIES = new Set([
-  'Software & Development', 'Cybersecurity', 'IT Support',
-  'Data & Analytics', 'Digital Services', 'Consulting',
+  'software & development', 'cybersecurity', 'it support',
+  'data & analytics', 'digital services', 'consulting',
 ]);
 const PARTNER_CATEGORIES = new Set([
-  'ICT Hardware', 'IT Infrastructure', 'Telecommunications',
+  'ict hardware', 'it infrastructure', 'telecommunications',
 ]);
 
 function normalize(value: unknown): string {
@@ -79,6 +79,12 @@ export function matchOpportunityToOrganisation(
     : 0;
   const categories = boundedList(base.categories, 100, 120);
   const categoryText = normalize(evidence.category);
+  // The raw source category is independent evidence and must participate in
+  // positive matching even when the baseline classifier omitted it.
+  const evidenceCategories = [...new Set([
+    ...categories,
+    ...(categoryText ? [categoryText] : []),
+  ])];
   // Bound each untrusted evidence field before concatenation, not only after
   // joining, so a single oversized source field cannot force a huge allocation.
   const searchable = normalize([
@@ -103,7 +109,7 @@ export function matchOpportunityToOrganisation(
       ? Math.max(1, Math.trunc(profile.profileVersion))
       : 1,
     classifierVersion: String(classifierVersion).slice(0, 80),
-    matchedCategories: categories,
+    matchedCategories: evidenceCategories,
     matchedTerms: boundedList(base.matchedTerms, 100, 120),
     preferenceSignals: [] as string[],
   };
@@ -125,7 +131,7 @@ export function matchOpportunityToOrganisation(
 
   const configuredCategories = boundedList(profile.capabilityCategories);
   const configuredTerms = boundedList(profile.capabilityTerms);
-  const categoryMatches = categories.filter(category => configuredCategories.includes(normalize(category)));
+  const categoryMatches = evidenceCategories.filter(category => configuredCategories.includes(normalize(category)));
   const termMatches = configuredTerms.filter(term => containsTerm(searchable, term));
   const hasPositivePreferences = configuredCategories.length > 0 || configuredTerms.length > 0;
   const positiveMatch = !hasPositivePreferences || categoryMatches.length > 0 || termMatches.length > 0;
@@ -154,7 +160,7 @@ export function matchOpportunityToOrganisation(
   }
 
   const partnerOnly = base.fitLevel === 'partner'
-    || (categoryMatches.length > 0 && categoryMatches.every(category => PARTNER_CATEGORIES.has(category)));
+    || (categoryMatches.length > 0 && categoryMatches.every(category => PARTNER_CATEGORIES.has(normalize(category))));
   if (partnerOnly && profile.partnerInterest !== true) {
     return {
       ...baseResult,
@@ -172,14 +178,14 @@ export function matchOpportunityToOrganisation(
     ...(boundedList(profile.geographies).some(place => containsTerm(normalize(evidence.geography), place))) ? ['preferred_geography'] : [],
   ];
   const fitLevel = partnerOnly ? 'partner'
-    : categories.some(category => DIRECT_CATEGORIES.has(category)) || termMatches.length ? 'direct'
+    : evidenceCategories.some(category => DIRECT_CATEGORIES.has(normalize(category))) || termMatches.length ? 'direct'
     : base.fitLevel || 'peripheral';
 
   return {
     ...baseResult,
     decision: 'matched',
     fitLevel,
-    matchedCategories: categories,
+    matchedCategories: evidenceCategories,
     matchedTerms: boundedList([...boundedList(base.matchedTerms, 100, 120), ...termMatches], 100, 120),
     preferenceSignals,
     reasonCodes: ['profile_match'],
