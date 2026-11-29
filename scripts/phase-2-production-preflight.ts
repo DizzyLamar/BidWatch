@@ -109,7 +109,7 @@ SELECT jsonb_build_object(
   'migrationVersions', (
     SELECT coalesce(jsonb_agg(version::text ORDER BY version), '[]'::jsonb)
     FROM supabase_migrations.schema_migrations
-    WHERE version::text = ANY (ARRAY[\${REQUIRED_MIGRATIONS.map(v => "'" + v + "'").join(',')}])
+    WHERE version::text = ANY (ARRAY[${REQUIRED_MIGRATIONS.map(v => "'" + v + "'").join(',')}])
   ),
   'schema', jsonb_build_object(
     'tables', (
@@ -117,21 +117,21 @@ SELECT jsonb_build_object(
         'name', expected.table_name,
         'exists', c.oid IS NOT NULL,
         'rlsEnabled', coalesce(c.relrowsecurity, false),
-        'anonSelect', CASE WHEN c.oid IS NULL THEN false ELSE has_table_privilege('anon', c.oid, 'SELECT') END,
-        'authenticatedSelect', CASE WHEN c.oid IS NULL THEN false ELSE has_table_privilege('authenticated', c.oid, 'SELECT') END,
+        'anonAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT') OR has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE')) END,
+        'authenticatedAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('authenticated', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'INSERT') OR has_table_privilege('authenticated', c.oid, 'UPDATE') OR has_table_privilege('authenticated', c.oid, 'DELETE')) END,
         'serviceRoleSelect', CASE WHEN c.oid IS NULL THEN false ELSE has_table_privilege('service_role', c.oid, 'SELECT') END
       ) ORDER BY expected.table_name), '[]'::jsonb)
-      FROM unnest(ARRAY[\${REQUIRED_TABLES.map(v => "'" + v + "'").join(',')}]) AS expected(table_name)
+      FROM unnest(ARRAY[${REQUIRED_TABLES.map(v => "'" + v + "'").join(',')}]) AS expected(table_name)
       LEFT JOIN pg_class c ON c.oid = to_regclass('public.' || expected.table_name)
     ),
     'missingIndexes', (
       SELECT coalesce(jsonb_agg(expected.index_name ORDER BY expected.index_name), '[]'::jsonb)
-      FROM unnest(ARRAY[\${REQUIRED_INDEXES.map(v => "'" + v + "'").join(',')}]) AS expected(index_name)
+      FROM unnest(ARRAY[${REQUIRED_INDEXES.map(v => "'" + v + "'").join(',')}]) AS expected(index_name)
       WHERE NOT EXISTS (SELECT 1 FROM pg_indexes i WHERE i.schemaname = 'public' AND i.indexname = expected.index_name)
     ),
     'missingConstraints', (
       SELECT coalesce(jsonb_agg(expected.constraint_name ORDER BY expected.constraint_name), '[]'::jsonb)
-      FROM unnest(ARRAY[\${REQUIRED_CONSTRAINTS.map(v => "'" + v + "'").join(',')}]) AS expected(constraint_name)
+      FROM unnest(ARRAY[${REQUIRED_CONSTRAINTS.map(v => "'" + v + "'").join(',')}]) AS expected(constraint_name)
       WHERE NOT EXISTS (
         SELECT 1 FROM pg_constraint pc
         JOIN pg_namespace pn ON pn.oid = pc.connamespace
@@ -139,19 +139,27 @@ SELECT jsonb_build_object(
       )
     )
   ),
+  'organisation', (
+    SELECT jsonb_build_object(
+      'legacyWorkspaceMatch', count(*) = 1,
+      'active', coalesce(bool_and(status = 'active'), false)
+    )
+    FROM public.organisations
+    WHERE id = ${org} AND slug = 'legacy-bidwatch-workspace'
+  ),
   'legacy', (
     WITH org_updates AS (
-      SELECT id, record
+      SELECT id, record, scope_type
       FROM public.app_records
-      WHERE table_name = 'opportunity_updates' AND organisation_id = \${org}
+      WHERE table_name = 'opportunity_updates' AND organisation_id = ${org}
     ),
     org_changes AS (
       SELECT id
       FROM public.app_records
-      WHERE table_name = 'opportunity_changes' AND organisation_id = \${org}
+      WHERE table_name = 'opportunity_changes' AND organisation_id = ${org}
     ),
     global_runs AS (
-      SELECT record
+      SELECT record, scope_type, organisation_id
       FROM public.app_records
       WHERE table_name = 'opportunity_source_runs'
     ),
@@ -170,9 +178,11 @@ SELECT jsonb_build_object(
       'opportunityUpdates', (SELECT count(*) FROM org_updates),
       'opportunityChanges', (SELECT count(*) FROM org_changes),
       'globalSourceRuns', (SELECT count(*) FROM global_runs),
+      'updatesNotOrganisationScoped', (SELECT count(*) FROM org_updates WHERE scope_type IS DISTINCT FROM 'organisation'),
+      'sourceRunsNotGlobalScope', (SELECT count(*) FROM global_runs WHERE scope_type IS DISTINCT FROM 'global' OR organisation_id IS NOT NULL),
       'organisationTenders', (
         SELECT count(*) FROM public.app_records
-        WHERE table_name = 'tenders' AND scope_type = 'organisation' AND organisation_id = \${org}
+        WHERE table_name = 'tenders' AND scope_type = 'organisation' AND organisation_id = ${org}
       ),
       'updatesMissingSourceId', (SELECT count(*) FROM org_updates WHERE nullif(btrim(record ->> 'sourceId'), '') IS NULL),
       'updatesMissingTitle', (SELECT count(*) FROM org_updates WHERE nullif(btrim(record ->> 'title'), '') IS NULL),
@@ -189,7 +199,7 @@ SELECT jsonb_build_object(
       'importedTenderScopeMismatch', (
         SELECT count(*) FROM imported i
         JOIN public.app_records t ON t.id = i.tender_id AND t.table_name = 'tenders'
-        WHERE t.scope_type <> 'organisation' OR t.organisation_id IS DISTINCT FROM \${org}
+        WHERE t.scope_type <> 'organisation' OR t.organisation_id IS DISTINCT FROM ${org}
       ),
       'importedTenderInvalidShape', (
         SELECT count(*) FROM imported i
@@ -254,14 +264,19 @@ export function assessPreflight(report: any) {
   const appliedVersions = Array.isArray(report.migrationVersions) ? report.migrationVersions : [];
   const missingMigrations = expectedVersions.filter(version => !appliedVersions.includes(version));
   const tables = Array.isArray(report.schema?.tables) ? report.schema.tables : [];
-  const missingTables = tables.filter((table: any) => !table.exists).map((table: any) => table.name);
+  const tableByName = new Map(tables.map((table: any) => [table.name, table]));
+  const missingTables = REQUIRED_TABLES.filter(name => !(tableByName.get(name) as any)?.exists);
   const rlsDisabledTables = tables.filter((table: any) => table.exists && !table.rlsEnabled).map((table: any) => table.name);
-  const publicSelectGrants = tables.filter((table: any) => table.exists && (table.anonSelect || table.authenticatedSelect)).map((table: any) => table.name);
+  const publicGrants = tables.filter((table: any) => table.exists && (table.anonAccess || table.authenticatedAccess)).map((table: any) => table.name);
   const missingServiceRoleSelect = tables.filter((table: any) => table.exists && !table.serviceRoleSelect).map((table: any) => table.name);
   const missingIndexes = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
   const missingConstraints = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
   const legacy = report.legacy || {};
+  const organisationReady = report.organisation?.legacyWorkspaceMatch === true && report.organisation?.active === true;
   const dataBlockers = [
+    ...(!organisationReady ? ['legacy_organisation_missing_or_inactive'] : []),
+    ...(Number(legacy.updatesNotOrganisationScoped || 0) ? ['updates_not_organisation_scoped'] : []),
+    ...(Number(legacy.sourceRunsNotGlobalScope || 0) ? ['source_runs_not_global_scope'] : []),
     ...(Number(legacy.importedTenderInvalidId || 0) ? ['imported_tender_invalid_id'] : []),
     ...(Number(legacy.importedTenderMissing || 0) ? ['imported_tender_missing'] : []),
     ...(Number(legacy.importedTenderScopeMismatch || 0) ? ['imported_tender_scope_mismatch'] : []),
@@ -269,7 +284,7 @@ export function assessPreflight(report: any) {
     ...(Number(legacy.sourceRunOnlySourceCount || 0) ? ['source_run_only_sources_require_validation'] : []),
   ];
   const schemaReady = missingMigrations.length === 0 && missingTables.length === 0 &&
-    rlsDisabledTables.length === 0 && publicSelectGrants.length === 0 &&
+    rlsDisabledTables.length === 0 && publicGrants.length === 0 &&
     missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0;
   const dataReady = dataBlockers.length === 0;
   return {
@@ -281,7 +296,7 @@ export function assessPreflight(report: any) {
       ...missingMigrations.map(value => 'migration_not_applied:' + value),
       ...missingTables.map(value => 'table_missing:' + value),
       ...rlsDisabledTables.map(value => 'rls_disabled:' + value),
-      ...publicSelectGrants.map(value => 'unexpected_public_select_grant:' + value),
+      ...publicGrants.map(value => 'unexpected_anon_or_authenticated_grant:' + value),
       ...missingServiceRoleSelect.map(value => 'service_role_select_missing:' + value),
       ...missingIndexes.map(value => 'index_missing:' + value),
       ...missingConstraints.map(value => 'constraint_missing:' + value),
