@@ -52,6 +52,7 @@ as $$
 declare
   v_email text;
   v_confirmed_at timestamptz;
+  v_display_name text;
   v_name text := btrim(coalesce(p_name, ''));
   v_country text := btrim(coalesce(p_country, ''));
   v_slug_base text;
@@ -91,8 +92,9 @@ begin
     raise exception 'Enter a valid website URL beginning with http:// or https://.';
   end if;
 
-  select lower(email), coalesce(email_confirmed_at, confirmed_at)
-    into v_email, v_confirmed_at
+  select lower(email), coalesce(email_confirmed_at, confirmed_at),
+         coalesce(raw_user_meta_data->>'full_name', raw_user_meta_data->>'name')
+    into v_email, v_confirmed_at, v_display_name
   from auth.users
   where id = p_user_id
   for update;
@@ -158,7 +160,7 @@ begin
       jsonb_build_object(
         'userId', p_user_id,
         'email', v_email,
-        'name', coalesce(nullif(btrim(p_name), ''), split_part(v_email, '@', 1)),
+        'name', coalesce(nullif(btrim(v_display_name), ''), split_part(v_email, '@', 1)),
         'active', true,
         'status', 'Active',
         'createdAt', now(),
@@ -189,7 +191,7 @@ begin
     jsonb_build_object(
       'actorId', p_user_id,
       'actorEmail', v_email,
-      'actorName', coalesce(nullif(btrim(p_name), ''), split_part(v_email, '@', 1)),
+      'actorName', coalesce(nullif(btrim(v_display_name), ''), split_part(v_email, '@', 1)),
       'action', 'organisation.created',
       'target', v_organisation_id::text,
       'detail', 'Self-service organisation created.',
