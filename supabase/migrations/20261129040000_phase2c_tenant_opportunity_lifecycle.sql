@@ -173,12 +173,12 @@ begin
       raise exception 'classification categories and terms must be arrays' using errcode = '22023';
     end if;
     update public.organisation_opportunities
-    set fit_level = v_fit,
-        relevance_score = v_score,
-        classification_version = v_version,
-        matched_categories = v_categories,
-        matched_terms = v_terms,
-        classification_reason = v_classification_reason,
+    set fit_level = case when p_classification ? 'fit_level' then v_fit else v_existing.fit_level end,
+        relevance_score = case when p_classification ? 'relevance_score' then v_score else v_existing.relevance_score end,
+        classification_version = case when p_classification ? 'classification_version' then v_version else v_existing.classification_version end,
+        matched_categories = case when p_classification ? 'matched_categories' then v_categories else v_existing.matched_categories end,
+        matched_terms = case when p_classification ? 'matched_terms' then v_terms else v_existing.matched_terms end,
+        classification_reason = case when p_classification ? 'classification_reason' then v_classification_reason else v_existing.classification_reason end,
         updated_at = now()
     where id = v_existing.id and organisation_id = p_organisation_id
     returning * into v_row;
