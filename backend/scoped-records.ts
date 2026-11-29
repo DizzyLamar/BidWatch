@@ -58,6 +58,30 @@ export function createScopedRecordRepository(
   }
 
   return {
+    async listPage<T>(
+      table: string,
+      options: { limit?: number; cursor?: { createdAt: string; id: string } } = {},
+    ) {
+      const requestedLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit as number) : 500;
+      const limit = Math.max(1, Math.min(requestedLimit, 1000));
+      const query = client().from('app_records').select('id,table_name,record,created_at')
+        .eq('table_name', table);
+      if (options.cursor) {
+        const timestamp = options.cursor.createdAt;
+        query.or(`created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${options.cursor.id})`);
+      }
+      const rows = await checked<Array<RecordRow & { created_at: string }>>(
+        applyDatabaseScope(table, query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)),
+      );
+      const hasMore = rows.length > limit;
+      const pageRows = rows.slice(0, limit);
+      const last = pageRows[pageRows.length - 1];
+      return {
+        items: pageRows.map(row => ({ ...(row.record as T), id: row.id })),
+        nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+      };
+    },
+
     async list<T>(table: string, options: { limit?: number; offset?: number } = {}) {
       const requestedLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit as number) : 500;
       const requestedOffset = Number.isFinite(options.offset) ? Math.trunc(options.offset as number) : 0;
