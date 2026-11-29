@@ -485,7 +485,7 @@ export const handler = router({
     // sources and hides dismissed records, neither of which is valid for reconciliation.
     const [legacy, canonical] = await Promise.all([
       readPagedLegacyInventory(
-        options => db.list<OpportunityUpdate>('opportunity_updates', options),
+        options => db.listPage<OpportunityUpdate>('opportunity_updates', options),
         { maxRecords, pageSize: 500 },
       ),
       (async () => {
