@@ -1,0 +1,71 @@
+name: Phase 2C Verification
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: ['phase-2c/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase2c-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+  local-supabase:
+    name: Local Supabase integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start isolated local Supabase
+        run: npx supabase start --exclude realtime,imgproxy,studio,edge-runtime,analytics,vector,supavisor
+      - name: Run local integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(npx supabase status -o env)"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
+          export VITE_SUPABASE_URL="$API_URL"
+          export VITE_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
+          export LOCAL_SUPABASE_URL="$API_URL"
+          export LOCAL_SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export PHASE2B_DRY_RUN=1
+          export PHASE2B_REPORT_PATH="artifacts/phase-2b-ci-dry-run.json"
+          npm run build
+          npm run phase2b:dry-run
+          export PHASE2B_BACKFILL=1
+          export PHASE2B_BACKFILL_CONFIRM="REVIEWED_LOCAL_DRY_RUN"
+          export PHASE2B_RUN_ID="00000000-0000-4000-8000-000000000002"
+          export PHASE2B_BACKFILL_RECORD_IDS=""
+          export PHASE2B_BACKFILL_REPORT_PATH="artifacts/phase-2b-ci-backfill.json"
+          npm run phase2b:backfill
+          npm run test:integration
+      - name: Stop local Supabase
+        if: always()
+        run: npx supabase stop
