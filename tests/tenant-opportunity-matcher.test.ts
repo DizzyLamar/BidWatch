@@ -193,6 +193,46 @@ test('non-finite profile version and threshold values fall back safely', () => {
 });
 
 
+test('short capability terms match as complete tokens', () => {
+  const result = matchOpportunityToOrganisation({
+    title: 'AI procurement advisory and automation services',
+  }, {
+    relevanceScore: 70,
+    categories: [],
+    matchedTerms: [],
+    fitLevel: 'peripheral',
+    reason: 'No baseline category.',
+  }, profile({ capabilityTerms: ['AI'] }));
+  assert.equal(result.decision, 'matched');
+  assert.deepEqual(result.preferenceSignals, ['capability_term']);
+  assert.ok(result.matchedTerms.includes('ai'));
+});
+
+test('short excluded terms match complete tokens but not substrings', () => {
+  const excluded = matchOpportunityToOrganisation({
+    title: 'AI implementation services',
+  }, {
+    relevanceScore: 70,
+    categories: [],
+    matchedTerms: [],
+    fitLevel: 'peripheral',
+    reason: 'No baseline category.',
+  }, profile({ excludedTerms: ['AI'] }));
+  assert.equal(excluded.decision, 'excluded');
+  assert.deepEqual(excluded.reasonCodes, ['excluded_term']);
+
+  const unrelated = matchOpportunityToOrganisation({
+    title: 'Chair procurement and office furniture',
+  }, {
+    relevanceScore: 70,
+    categories: [],
+    matchedTerms: [],
+    fitLevel: 'peripheral',
+    reason: 'No baseline category.',
+  }, profile({ excludedTerms: ['AI'] }));
+  assert.equal(unrelated.decision, 'matched');
+});
+
 test('buyer and geography preferences use phrase boundaries rather than arbitrary substrings', () => {
   const result = matchOpportunityToOrganisation({
     title: 'Cybersecurity assessment',
