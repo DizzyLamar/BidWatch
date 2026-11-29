@@ -49,12 +49,15 @@ const PARTNER_CATEGORIES = new Set([
 ]);
 
 function normalize(value: unknown): string {
-  return String(value ?? '').normalize('NFKC').toLocaleLowerCase('en')
+  return String(value ?? '').slice(0, 100000).normalize('NFKC').toLocaleLowerCase('en')
     .replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
 }
 
-function unique(values: string[]): string[] {
-  return [...new Set(values)];
+function boundedList(values: unknown, maxItems = 64, maxLength = 120): string[] {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(values.slice(0, maxItems)
+    .map(value => normalize(value).slice(0, maxLength))
+    .filter(Boolean))];
 }
 
 function containsTerm(haystack: string, term: string): boolean {
@@ -74,7 +77,7 @@ export function matchOpportunityToOrganisation(
   const score = Number.isFinite(base.relevanceScore)
     ? Math.max(0, Math.min(100, base.relevanceScore))
     : 0;
-  const categories = unique(base.categories);
+  const categories = boundedList(base.categories, 100, 120);
   const categoryText = normalize(evidence.category);
   const searchable = normalize([
     evidence.title, evidence.description, evidence.buyerName,
@@ -82,9 +85,9 @@ export function matchOpportunityToOrganisation(
   ].filter(Boolean).join(' '));
   const buyer = normalize(evidence.buyerName);
 
-  const excludedCategories = unique((profile.excludedCategories || []).map(normalize).filter(Boolean));
-  const excludedTerms = unique((profile.excludedTerms || []).map(normalize).filter(Boolean));
-  const excludedBuyers = unique((profile.excludedBuyers || []).map(normalize).filter(Boolean));
+  const excludedCategories = boundedList(profile.excludedCategories);
+  const excludedTerms = boundedList(profile.excludedTerms);
+  const excludedBuyers = boundedList(profile.excludedBuyers);
   const categoryExclusions = categories.filter(category => excludedCategories.includes(normalize(category))
     || (categoryText && excludedCategories.includes(categoryText)));
   const termExclusions = excludedTerms.filter(term => containsTerm(searchable, term));
@@ -95,9 +98,9 @@ export function matchOpportunityToOrganisation(
     profileVersion: Number.isFinite(profile.profileVersion)
       ? Math.max(1, Math.trunc(profile.profileVersion))
       : 1,
-    classifierVersion,
+    classifierVersion: String(classifierVersion).slice(0, 80),
     matchedCategories: categories,
-    matchedTerms: unique(base.matchedTerms),
+    matchedTerms: boundedList(base.matchedTerms, 100, 120),
     preferenceSignals: [] as string[],
   };
 
@@ -116,8 +119,8 @@ export function matchOpportunityToOrganisation(
     };
   }
 
-  const configuredCategories = unique((profile.capabilityCategories || []).map(normalize).filter(Boolean));
-  const configuredTerms = unique((profile.capabilityTerms || []).map(normalize).filter(Boolean));
+  const configuredCategories = boundedList(profile.capabilityCategories);
+  const configuredTerms = boundedList(profile.capabilityTerms);
   const categoryMatches = categories.filter(category => configuredCategories.includes(normalize(category)));
   const termMatches = configuredTerms.filter(term => containsTerm(searchable, term));
   const hasPositivePreferences = configuredCategories.length > 0 || configuredTerms.length > 0;
@@ -161,8 +164,8 @@ export function matchOpportunityToOrganisation(
   const preferenceSignals = [
     ...(categoryMatches.length ? ['capability_category'] : []),
     ...(termMatches.length ? ['capability_term'] : []),
-    ...(profile.preferredBuyers || []).some(name => normalize(name) && buyer && buyer.includes(normalize(name))) ? ['preferred_buyer'] : [],
-    ...(profile.geographies || []).some(place => normalize(place) && normalize(evidence.geography).includes(normalize(place))) ? ['preferred_geography'] : [],
+    ...(boundedList(profile.preferredBuyers).some(name => buyer && buyer.includes(name))) ? ['preferred_buyer'] : [],
+    ...(boundedList(profile.geographies).some(place => normalize(evidence.geography).includes(place))) ? ['preferred_geography'] : [],
   ];
   const fitLevel = partnerOnly ? 'partner'
     : categories.some(category => DIRECT_CATEGORIES.has(category)) || termMatches.length ? 'direct'
@@ -173,7 +176,7 @@ export function matchOpportunityToOrganisation(
     decision: 'matched',
     fitLevel,
     matchedCategories: categories,
-    matchedTerms: unique([...base.matchedTerms, ...termMatches]),
+    matchedTerms: boundedList([...boundedList(base.matchedTerms, 100, 120), ...termMatches], 100, 120),
     preferenceSignals,
     reasonCodes: ['profile_match'],
     reason: 'Matched using ' + (preferenceSignals.length ? preferenceSignals.join(', ') : 'the baseline opportunity classification') + '.',
