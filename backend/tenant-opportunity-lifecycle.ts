@@ -109,9 +109,11 @@ export function createTenantOpportunityLifecycleService(
   client: any,
   getScope: () => DatabaseScope | null,
   getActorUserId: () => string | null,
+  assertAuthorised: () => boolean,
 ) {
   function context() {
     if (!client) throw new Error('Supabase is not configured.');
+    if (!assertAuthorised()) throw new Error('Opportunity lifecycle permission is required.');
     const organisationId = activeOrganisation(getScope);
     const actorUserId = getActorUserId();
     if (!actorUserId || !UUID.test(actorUserId)) {
