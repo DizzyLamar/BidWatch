@@ -17,6 +17,12 @@ declare
   v_pursuit_b uuid;
   v_event_count integer;
 begin
+  if has_table_privilege('service_role', 'public.organisation_opportunity_events', 'TRUNCATE')
+    or has_table_privilege('service_role', 'public.organisation_opportunity_events', 'UPDATE')
+    or has_table_privilege('service_role', 'public.organisation_opportunity_events', 'DELETE') then
+    raise exception 'service_role has destructive privileges on append-only audit events';
+  end if;
+
   insert into auth.users (
     id, aud, role, email, encrypted_password, email_confirmed_at,
     raw_app_meta_data, raw_user_meta_data, created_at, updated_at
@@ -65,6 +71,18 @@ begin
 
   if (select state from public.organisation_opportunities where id = v_pursuit_a and organisation_id = v_org_a) <> 'pursuing' then
     raise exception 'classification update changed the manual lifecycle state';
+  end if;
+
+  if not exists (
+    select 1 from public.organisation_opportunity_events
+    where organisation_id = v_org_a
+      and organisation_opportunity_id = v_pursuit_a
+      and event_type = 'classification_updated'
+      and details -> 'changed_fields' @> '["matched_terms"]'::jsonb
+      and details -> 'before' -> 'matched_terms' = '[]'::jsonb
+      and details -> 'after' -> 'matched_terms' @> '["penetration testing"]'::jsonb
+  ) then
+    raise exception 'classification audit event did not preserve before/after values';
   end if;
 
   begin
