@@ -513,6 +513,77 @@ export const handler = router({
   'POST /api/internal/reminders': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await reminderHandler(ctx); return json(result, result.statusCode); }],
   'POST /api/internal/opportunity-scan': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await procurementDiscoveryHandler(ctx); return json(result, result.statusCode); }],
   'GET /api/organisations': [requireAuth(), async ctx => json({ organisations: await listUserOrganisations(ctx) })],
+  'GET /api/invitations': [requireAuth(), async ctx => {
+    if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
+    if (!ctx.user.emailVerified) return json({ invitations: [] });
+    const { data: profileRow, error: profileError } = await supabaseAdmin.from('app_records')
+      .select('record').eq('table_name', 'users').eq('scope_type', 'global')
+      .contains('record', { userId: ctx.user.userId }).limit(1).maybeSingle();
+    if (profileError) throw new Error(profileError.message);
+    const profile = profileRow?.record as Record<string, unknown> | undefined;
+    if (!profile || String(profile.email || '').toLowerCase() !== ctx.user.email.toLowerCase()) {
+      return json({ invitations: [] });
+    }
+    const { data: memberships, error: membershipError } = await supabaseAdmin.from('organisation_members')
+      .select('id,organisation_id,role_id,created_at').eq('user_id', ctx.user.userId).eq('status', 'invited');
+    if (membershipError) throw new Error(membershipError.message);
+    const ids = (memberships || []).map(item => item.organisation_id);
+    if (!ids.length) return json({ invitations: [] });
+    const [organisations, roles] = await Promise.all([
+      supabaseAdmin.from('organisations').select('id,name,status').in('id', ids),
+      supabaseAdmin.from('organisation_roles').select('id,name').in('id', (memberships || []).map(item => item.role_id)),
+    ]);
+    if (organisations.error) throw new Error(organisations.error.message);
+    if (roles.error) throw new Error(roles.error.message);
+    const orgById = new Map((organisations.data || []).map(item => [item.id, item]));
+    const roleById = new Map((roles.data || []).map(item => [item.id, item]));
+    const invitations = (memberships || []).flatMap(item => {
+      const organisation = orgById.get(item.organisation_id);
+      if (!organisation || organisation.status !== 'active') return [];
+      return [{
+        id: item.id, organisationId: item.organisation_id, organisationName: organisation.name,
+        roleName: roleById.get(item.role_id)?.name || 'Workspace member', invitedAt: item.created_at,
+      }];
+    });
+    return json({ invitations });
+  }],
+  'POST /api/invitations/:id/accept': [requireAuth(), async ctx => {
+    if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
+    if (!ctx.user.emailVerified) return error('Verify your email address before accepting an invitation.', 403);
+    const { data: profileRow, error: profileError } = await supabaseAdmin.from('app_records')
+      .select('record').eq('table_name', 'users').eq('scope_type', 'global')
+      .contains('record', { userId: ctx.user.userId }).limit(1).maybeSingle();
+    if (profileError) throw new Error(profileError.message);
+    const profile = profileRow?.record as Record<string, unknown> | undefined;
+    if (!profile || String(profile.email || '').toLowerCase() !== ctx.user.email.toLowerCase()) {
+      return error('The verified account does not match the invited BidWatch identity.', 403);
+    }
+    const { data: membership, error: lookupError } = await supabaseAdmin.from('organisation_members')
+      .select('id,organisation_id,role_id,status').eq('id', ctx.params.id)
+      .eq('user_id', ctx.user.userId).eq('status', 'invited').maybeSingle();
+    if (lookupError) throw new Error(lookupError.message);
+    if (!membership) return error('This invitation is invalid, expired or has already been used.', 404);
+    const { data: organisation, error: organisationError } = await supabaseAdmin.from('organisations')
+      .select('id,name,status').eq('id', membership.organisation_id).maybeSingle();
+    if (organisationError) throw new Error(organisationError.message);
+    if (!organisation || organisation.status !== 'active') return error('This organisation is not available.', 409);
+    const { data: accepted, error: acceptError } = await supabaseAdmin.from('organisation_members')
+      .update({ status: 'active', joined_at: now(), updated_at: now() })
+      .eq('id', membership.id).eq('user_id', ctx.user.userId).eq('status', 'invited')
+      .select('id').maybeSingle();
+    if (acceptError) throw new Error(acceptError.message);
+    if (!accepted) return error('This invitation has already been accepted or is no longer available.', 409);
+    await supabaseAdmin.from('app_records').insert({
+      table_name: 'security_activity',
+      record: {
+        actorId: ctx.user.userId, actorEmail: ctx.user.email, actorName: ctx.user.name,
+        action: 'member.invitation_accepted', target: membership.organisation_id,
+        detail: 'Verified account explicitly accepted an organisation invitation.', createdAt: now(),
+      },
+      scope_type: 'organisation', organisation_id: membership.organisation_id,
+    });
+    return json({ ok: true, organisationId: membership.organisation_id });
+  }],
   'POST /api/organisations': [requireAuth(), async ctx => {
     if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
     if (!ctx.user.emailVerified) return error('Verify your email address before creating an organisation.', 403);
