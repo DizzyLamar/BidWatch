@@ -197,14 +197,8 @@ async function listCurrentOrganisationMembers(ctx: RouterContext) {
 }
 async function listUserOrganisations(ctx: RouterContext) {
   if (!ctx.user || !supabaseAdmin) throw new Error('Authentication context is unavailable.');
-  // Signing in with a verified identity is the acceptance step for an email invitation.
-  // Supabase automatically links verified OAuth identities with the same email.
-  if (ctx.user.emailVerified) {
-    const { error: acceptError } = await supabaseAdmin.from('organisation_members')
-      .update({ status: 'active', joined_at: now(), updated_at: now() })
-      .eq('user_id', ctx.user.userId).eq('status', 'invited');
-    if (acceptError) throw new Error(acceptError.message);
-  }
+  // Listing memberships is read-only. Invitation acceptance must be an explicit,
+  // separately authorised action; merely signing in must never activate access.
   const { data: memberships, error: membershipError } = await supabaseAdmin.from('organisation_members')
     .select('id,organisation_id,role_id,status').eq('user_id', ctx.user.userId).eq('status', 'active');
   if (membershipError) throw new Error(membershipError.message);
@@ -519,6 +513,41 @@ export const handler = router({
   'POST /api/internal/reminders': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await reminderHandler(ctx); return json(result, result.statusCode); }],
   'POST /api/internal/opportunity-scan': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await procurementDiscoveryHandler(ctx); return json(result, result.statusCode); }],
   'GET /api/organisations': [requireAuth(), async ctx => json({ organisations: await listUserOrganisations(ctx) })],
+  'POST /api/organisations': [requireAuth(), async ctx => {
+    if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
+    if (!ctx.user.emailVerified) return error('Verify your email address before creating an organisation.', 403);
+    if (!rateLimit(`organisation-create:${ctx.user.userId}`, 3)) return error('Too many organisation creation attempts. Try again in a few minutes.', 429);
+    const body = requestObject(ctx.body);
+    if (!body) return error('Organisation details are required.', 400);
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const country = typeof body.country === 'string' ? body.country.trim() : '';
+    const industry = typeof body.industry === 'string' ? body.industry.trim() : null;
+    const companySize = typeof body.size === 'string' ? body.size.trim() : null;
+    const website = typeof body.website === 'string' ? body.website.trim() : null;
+    if (name.length < 2 || name.length > 120) return error('Organisation name must be between 2 and 120 characters.', 400);
+    if (country.length < 2 || country.length > 100) return error('Select a country.', 400);
+    if (industry && industry.length > 100) return error('Industry is too long.', 400);
+    if (website && website.length > 255) return error('Website address is too long.', 400);
+    const { data, error: createError } = await supabaseAdmin.rpc('create_bidwatch_organisation', {
+      p_user_id: ctx.user.userId,
+      p_name: name,
+      p_country: country,
+      p_industry: industry || null,
+      p_company_size: companySize || null,
+      p_website: website || null,
+    });
+    if (createError) {
+      const message = createError.message || '';
+      if (/Verify your email|authenticated identity/i.test(message)) return error(message, 403);
+      if (/must be between|Select a valid|too long|valid website|Select a country/i.test(message)) return error(message, 400);
+      console.error('Organisation provisioning failed:', message);
+      return error('We could not create your organisation. Please try again.', 500);
+    }
+    const organisations = await listUserOrganisations(ctx);
+    const organisation = organisations.find(item => item.id === data?.organisationId);
+    if (!organisation) return error('The organisation was created, but its membership could not be loaded. Refresh and try again.', 500);
+    return json({ organisation, organisations }, 201);
+  }],
   'GET /api/me': [requireAuth(), requireOrganisation(), async ctx => { const u = await currentUser(ctx); if (!u) return error('Your Google account is not provisioned for BidWatch.', 403); return json({ user: { ...u, role: u.role?.name || 'Member', isPlatformAdmin: ctx.organisation!.isPlatformAdmin, onboardingCompleted: u.onboardingCompleted === true } }); }], 'PUT /api/me/profile': [requireAuth(), requireOrganisation(), async ctx => { const u = await actor(ctx); const b = ctx.body as Record<string, unknown>; const name = text(b.name, 'title'); if (!name) return error('A display name is required.', 400); const next = { ...u, name, updatedAt: now() }; await db.update('users', [{ id: u.id, record: next }]); return json({ user: next }); }],
   'PUT /api/me/onboarding': [requireAuth(), requireOrganisation(), async ctx => { const u = await actor(ctx); const completed = Boolean((ctx.body as Record<string, unknown>)?.completed); const next = { ...u, onboardingCompleted: completed, updatedAt: now() }; await db.update('users', [{ id: u.id, record: next }]); return json({ onboardingCompleted: completed }); }],
   'GET /api/config': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { await ensureDefaultCategories(); const records = await listAll<{ name: string; active: boolean }>('categories'); return json({ categories: records.filter(x => x.active).map(x => x.name), categoryRecords: records, statuses: STATUSES }); }],
