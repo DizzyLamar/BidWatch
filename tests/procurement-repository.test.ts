@@ -136,6 +136,16 @@ test('known-ID reads include both the active organisation and record ID predicat
   assert.ok(fake.calls.some(call => call.method === 'eq' && call.args[0] === 'id' && call.args[1] === OPPORTUNITY_ID));
 });
 
+test('canonical opportunity lookup remains scoped to the active organisation', async () => {
+  const fake = fakeClient({ data: { id: OPPORTUNITY_ID, organisation_id: ORGANISATION_A }, error: null });
+  const scope: DatabaseScope = { kind: 'organisation', organisationId: ORGANISATION_A };
+  const repository = createProcurementReadRepository(fake.client, () => scope);
+  const result = await repository.getOrganisationOpportunityByCanonicalId(OPPORTUNITY_ID);
+  assert.equal((result as any).id, OPPORTUNITY_ID);
+  assert.ok(fake.calls.some(call => call.method === 'eq' && call.args[0] === 'organisation_id' && call.args[1] === ORGANISATION_A));
+  assert.ok(fake.calls.some(call => call.method === 'eq' && call.args[0] === 'canonical_opportunity_id' && call.args[1] === OPPORTUNITY_ID));
+});
+
 test('invalid opportunity IDs return null without issuing a database query', async () => {
   const fake = fakeClient();
   const scope: DatabaseScope = { kind: 'organisation', organisationId: ORGANISATION_A };
