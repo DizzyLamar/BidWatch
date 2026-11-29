@@ -3,6 +3,9 @@
 
 begin;
 
+alter table public.organisation_opportunities
+  add constraint organisation_opportunities_org_id_unique unique (organisation_id, id);
+
 create table public.organisation_opportunity_events (
   id uuid primary key default gen_random_uuid(),
   organisation_id uuid not null references public.organisations(id) on delete restrict,
