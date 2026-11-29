@@ -117,8 +117,10 @@ SELECT jsonb_build_object(
         'name', expected.table_name,
         'exists', c.oid IS NOT NULL,
         'rlsEnabled', coalesce(c.relrowsecurity, false),
-        'anonAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT') OR has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE')) END,
-        'authenticatedAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('authenticated', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'INSERT') OR has_table_privilege('authenticated', c.oid, 'UPDATE') OR has_table_privilege('authenticated', c.oid, 'DELETE')) END,
+        'anonColumnAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_any_column_privilege('anon', c.oid, 'SELECT') OR has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE')) END,
+        'authenticatedColumnAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_any_column_privilege('authenticated', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE')) END,
+        'anonAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT') OR has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE') OR has_any_column_privilege('anon', c.oid, 'SELECT') OR has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE')) END,
+        'authenticatedAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('authenticated', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'INSERT') OR has_table_privilege('authenticated', c.oid, 'UPDATE') OR has_table_privilege('authenticated', c.oid, 'DELETE') OR has_any_column_privilege('authenticated', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE')) END,
         'serviceRoleSelect', CASE WHEN c.oid IS NULL THEN false ELSE has_table_privilege('service_role', c.oid, 'SELECT') END
       ) ORDER BY expected.table_name), '[]'::jsonb)
       FROM unnest(ARRAY[${REQUIRED_TABLES.map(v => "'" + v + "'").join(',')}]) AS expected(table_name)
@@ -251,6 +253,23 @@ function runPsql(sql: string, connection: ReturnType<typeof validatePreflightTar
   }
 }
 
+export function assertCleanWorkingTree(statusPorcelain: string): void {
+  if (statusPorcelain.length > 0) {
+    throw new Error('Refusing dirty Git working tree. Commit or discard tracked and untracked changes before running production preflight.');
+  }
+}
+
+function assertRepositoryWorkingTreeClean(): void {
+  const result = spawnSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], {
+    encoding: 'utf8',
+    timeout: 5_000,
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error('Could not verify Git working-tree state; refusing production preflight.');
+  }
+  assertCleanWorkingTree(result.stdout);
+}
+
 function getCurrentGitSha(): string {
   const result = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 5_000 });
   if (result.status !== 0 || !SHA.test(result.stdout.trim())) {
@@ -267,7 +286,10 @@ export function assessPreflight(report: any) {
   const tableByName = new Map(tables.map((table: any) => [table.name, table]));
   const missingTables: string[] = REQUIRED_TABLES.filter(name => !(tableByName.get(name) as any)?.exists);
   const rlsDisabledTables: string[] = tables.filter((table: any) => table.exists && !table.rlsEnabled).map((table: any) => table.name);
-  const publicGrants: string[] = tables.filter((table: any) => table.exists && (table.anonAccess || table.authenticatedAccess)).map((table: any) => table.name);
+  const publicGrants: string[] = tables.filter((table: any) => table.exists && (
+    table.anonAccess || table.authenticatedAccess ||
+    table.anonColumnAccess || table.authenticatedColumnAccess
+  )).map((table: any) => table.name);
   const missingServiceRoleSelect: string[] = tables.filter((table: any) => table.exists && !table.serviceRoleSelect).map((table: any) => table.name);
   const missingIndexes: string[] = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
   const missingConstraints: string[] = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
@@ -321,6 +343,7 @@ async function main() {
   const projectRef = process.env.PHASE2_PREFLIGHT_PROJECT_REF || '';
   const organisationId = process.env.PHASE2_PREFLIGHT_ORGANISATION_ID || '';
   const expectedReleaseSha = process.env.PHASE2_PREFLIGHT_RELEASE_SHA || '';
+  assertRepositoryWorkingTreeClean();
   const actualReleaseSha = getCurrentGitSha();
   const databaseUrl = process.env.PHASE2_PREFLIGHT_DATABASE_URL || '';
   const connection = validatePreflightTarget({ projectRef, databaseUrl, organisationId, expectedReleaseSha, actualReleaseSha });
