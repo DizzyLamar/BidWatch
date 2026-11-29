@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assessPreflight,
+  assertCleanWorkingTree,
   buildProductionPreflightSql,
   validatePreflightTarget,
 } from '../scripts/phase-2-production-preflight';
@@ -133,6 +134,10 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /legacy-bidwatch-workspace/);
   assert.match(sql, /sourceRunOnlySourceCount/);
   assert.match(sql, /importedTenderScopeMismatch/);
+  assert.match(sql, /has_any_column_privilege\('anon', c\.oid, 'SELECT'\)/);
+  assert.match(sql, /has_any_column_privilege\('authenticated', c\.oid, 'UPDATE'\)/);
+  assert.match(sql, /has_table_privilege\('anon', c\.oid, 'DELETE'\)/);
+  assert.match(sql, /has_table_privilege\('authenticated', c\.oid, 'DELETE'\)/);
   assert.doesNotMatch(sql, /SELECT\s+\*/i);
   assert.doesNotMatch(sql, /^\s*(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE|GRANT|REVOKE|COPY)\b/im);
   assert.match(sql, /COMMIT;$/);
@@ -156,6 +161,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   const report = readyReport();
   report.schema.tables[0].exists = false;
   report.schema.tables[1].anonAccess = true;
+  report.schema.tables[2].authenticatedColumnAccess = true;
   report.schema.missingIndexes = ['required_index'];
   report.schema.missingConstraints = ['required_constraint'];
   report.legacy.importedTenderScopeMismatch = 1;
@@ -166,10 +172,23 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   assert.equal(result.dataReady, false);
   assert.ok(result.blockers.includes('table_missing:procurement_sources'));
   assert.ok(result.blockers.includes('unexpected_anon_or_authenticated_grant:procurement_source_runs'));
+  assert.ok(result.blockers.includes('unexpected_anon_or_authenticated_grant:procurement_source_observations'));
   assert.ok(result.blockers.includes('index_missing:required_index'));
   assert.ok(result.blockers.includes('constraint_missing:required_constraint'));
   assert.ok(result.blockers.includes('imported_tender_scope_mismatch'));
   assert.ok(result.blockers.includes('source_run_only_sources_require_validation'));
+});
+
+test('accepts a clean checkout and rejects tracked or untracked working-tree changes', () => {
+  assert.doesNotThrow(() => assertCleanWorkingTree(''));
+  assert.throws(
+    () => assertCleanWorkingTree(' M scripts/phase-2-production-preflight.ts\n'),
+    /dirty Git working tree/,
+  );
+  assert.throws(
+    () => assertCleanWorkingTree('?? scratch-local-file.txt\n'),
+    /dirty Git working tree/,
+  );
 });
 
 test('assessment fails closed when the supplied tenant is not the active legacy workspace', () => {
