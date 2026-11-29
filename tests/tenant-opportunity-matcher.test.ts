@@ -142,3 +142,25 @@ test('non-finite profile version and threshold values fall back safely', () => {
   assert.equal(result.profileVersion, 1);
   assert.equal(result.decision, 'matched');
 });
+
+
+test('buyer and geography preferences use phrase boundaries rather than arbitrary substrings', () => {
+  const result = matchOpportunityToOrganisation({
+    title: 'Cybersecurity assessment',
+    buyerName: 'Commonwealth Bank',
+    geography: 'Northern Malawi',
+  }, {
+    relevanceScore: 50,
+    categories: ['Cybersecurity'],
+    matchedTerms: ['cybersecurity'],
+    fitLevel: 'direct',
+    reason: 'Cybersecurity signal',
+  }, profile({
+    capabilityCategories: ['Cybersecurity'],
+    excludedBuyers: ['Health'],
+    preferredBuyers: ['Healthy Systems'],
+    geographies: ['North'],
+  }));
+  assert.equal(result.decision, 'matched');
+  assert.deepEqual(result.preferenceSignals, ['capability_category']);
+});
