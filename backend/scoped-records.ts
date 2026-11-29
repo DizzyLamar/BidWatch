@@ -58,10 +58,40 @@ export function createScopedRecordRepository(
   }
 
   return {
-    async list<T>(table: string, options: { limit?: number } = {}) {
+    async listPage<T>(
+      table: string,
+      options: { limit?: number; cursor?: { createdAt: string; id: string } } = {},
+    ) {
+      const requestedLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit as number) : 500;
+      const limit = Math.max(1, Math.min(requestedLimit, 999));
+      const query = client().from('app_records').select('id,table_name,record,created_at')
+        .eq('table_name', table);
+      if (options.cursor) {
+        const timestamp = options.cursor.createdAt;
+        query.or(`created_at.lt.${timestamp},and(created_at.eq.${timestamp},id.lt.${options.cursor.id})`);
+      }
+      const rows = await checked<Array<RecordRow & { created_at: string }>>(
+        applyDatabaseScope(table, query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)),
+      );
+      const hasMore = rows.length > limit;
+      const pageRows = rows.slice(0, limit);
+      const last = pageRows[pageRows.length - 1];
+      return {
+        items: pageRows.map(row => ({ ...(row.record as T), id: row.id })),
+        nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+      };
+    },
+
+    async list<T>(table: string, options: { limit?: number; offset?: number } = {}) {
+      const requestedLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit as number) : 500;
+      const requestedOffset = Number.isFinite(options.offset) ? Math.trunc(options.offset as number) : 0;
+      const limit = Math.max(1, Math.min(requestedLimit, 5000));
+      const offset = Math.max(0, requestedOffset);
       const query = client().from('app_records').select('id,table_name,record')
-        .eq('table_name', table).order('created_at', { ascending: false })
-        .limit(Math.min(options.limit ?? 500, 5000));
+        .eq('table_name', table)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + limit - 1);
       const rows = await checked<RecordRow[]>(applyDatabaseScope(table, query));
       return { items: rows.map(row => ({ ...(row.record as T), id: row.id })) };
     },
