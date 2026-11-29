@@ -91,7 +91,7 @@ export function matchOpportunityToOrganisation(
   const categoryExclusions = categories.filter(category => excludedCategories.includes(normalize(category))
     || (categoryText && excludedCategories.includes(categoryText)));
   const termExclusions = excludedTerms.filter(term => containsTerm(searchable, term));
-  const buyerExclusions = excludedBuyers.filter(name => buyer && (buyer === name || buyer.includes(name)));
+  const buyerExclusions = excludedBuyers.filter(name => buyer && containsTerm(buyer, name));
 
   const baseResult = {
     relevanceScore: score,
@@ -164,8 +164,8 @@ export function matchOpportunityToOrganisation(
   const preferenceSignals = [
     ...(categoryMatches.length ? ['capability_category'] : []),
     ...(termMatches.length ? ['capability_term'] : []),
-    ...(boundedList(profile.preferredBuyers).some(name => buyer && buyer.includes(name))) ? ['preferred_buyer'] : [],
-    ...(boundedList(profile.geographies).some(place => normalize(evidence.geography).includes(place))) ? ['preferred_geography'] : [],
+    ...(boundedList(profile.preferredBuyers).some(name => buyer && containsTerm(buyer, name))) ? ['preferred_buyer'] : [],
+    ...(boundedList(profile.geographies).some(place => containsTerm(normalize(evidence.geography), place))) ? ['preferred_geography'] : [],
   ];
   const fitLevel = partnerOnly ? 'partner'
     : categories.some(category => DIRECT_CATEGORIES.has(category)) || termMatches.length ? 'direct'
