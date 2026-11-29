@@ -73,8 +73,8 @@ function readyReport() {
         name, exists: true, rlsEnabled: true,
         anonAccess: false, authenticatedAccess: false, serviceRoleSelect: true,
       })),
-      missingIndexes: [],
-      missingConstraints: [],
+      missingIndexes: [] as string[],
+      missingConstraints: [] as string[],
     },
     legacy: {
       updatesNotOrganisationScoped: 0,
