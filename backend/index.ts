@@ -590,9 +590,21 @@ export const handler = router({
     if (requestedState && !allowedStates.has(requestedState as OpportunityState)) return error('Invalid opportunity lifecycle filter.', 400);
     const requestedLimit = Number(ctx.query.limit ?? 50);
     const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(100, Math.trunc(requestedLimit))) : 50;
+    let cursor: { updatedAt: string; id: string } | undefined;
+    if (ctx.query.cursor !== undefined) {
+      if (typeof ctx.query.cursor !== 'string' || ctx.query.cursor.length > 256) return error('Invalid opportunity cursor.', 400);
+      try {
+        const parsed = JSON.parse(ctx.query.cursor);
+        if (!parsed || typeof parsed.updatedAt !== 'string' || typeof parsed.id !== 'string') return error('Invalid opportunity cursor.', 400);
+        cursor = { updatedAt: parsed.updatedAt, id: parsed.id };
+      } catch {
+        return error('Invalid opportunity cursor.', 400);
+      }
+    }
     const page = await procurementReadRepository.listOrganisationOpportunitiesPage({
       ...(requestedState ? { state: requestedState as OpportunityState } : {}),
       limit,
+      ...(cursor ? { cursor } : {}),
     });
     return json({ pursuits: page.items, nextCursor: page.nextCursor });
   }],
