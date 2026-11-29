@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { api, auth } from './platform';
+import { api, auth, supabase } from './platform';
 import {
   Archive,
   Bell,
@@ -209,6 +209,7 @@ function routeFromHash() {
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(() => window.location.hash.includes('type=recovery'));
   const [profile, setProfile] = useState<User | null>(null);
   const [organisationChoices, setOrganisationChoices] = useState<Organisation[]>([]);
   const [activeOrganisationId, setActiveOrganisationId] = useState('');
@@ -305,6 +306,12 @@ export default function App() {
       if (refreshInFlight.current === run) refreshInFlight.current = null;
     }
   }
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
   useEffect(() => {
     (async () => {
       try {
@@ -497,6 +504,7 @@ export default function App() {
     }
   }
 
+  if (passwordRecovery) return <PasswordRecoveryScreen />;
   if (!user) return <AuthScreen onSignIn={signIn} notice={notice} />;
   if (!organisationReady) return (
     <main className="organisation-gate">
@@ -851,35 +859,162 @@ function NavItem({ icon, label, active, count, onClick }: any) {
     </button>
   );
 }
-function AuthScreen({
-  onSignIn,
-  notice,
-}: {
-  onSignIn: () => void;
-  notice: string;
-}) {
+function AuthScreen({ onSignIn, notice }: { onSignIn: () => void; notice: string }) {
+  const [mode, setMode] = useState<'signin' | 'signup' | 'reset' | 'verify'>('signin');
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    setMessage('');
+    if (!email.trim()) return setError('Enter your email address.');
+    if (mode === 'signup' && !name.trim()) return setError('Enter your name.');
+    if (mode === 'signup' && password.length < 10) return setError('Use a password with at least 10 characters.');
+    if ((mode === 'signin' || mode === 'signup') && !password) return setError('Enter your password.');
+    if (mode === 'signup' && password !== confirmPassword) return setError('Your passwords do not match.');
+    setBusy(true);
+    try {
+      if (mode === 'signin') {
+        await auth.signInWithPassword(email, password);
+        window.location.reload();
+      } else if (mode === 'signup') {
+        const result = await auth.signUp(email, password, name);
+        if (result.session) {
+          window.location.reload();
+          return;
+        }
+        setMode('verify');
+        setMessage('If your account can be created, we have sent a verification link. Open it to verify your email, then sign in.');
+      } else if (mode === 'reset') {
+        await auth.sendPasswordReset(email);
+        setMessage('If an account exists for that email, a password reset link has been sent.');
+      } else {
+        await auth.resendVerification(email);
+        setMessage('If a pending account exists for that email, a new verification link has been sent.');
+      }
+    } catch (cause: any) {
+      setError(cause?.message || 'We could not complete that request. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const titles = {
+    signin: 'Welcome back.',
+    signup: 'Create your BidWatch account.',
+    reset: 'Reset your password.',
+    verify: 'Verify your email.',
+  };
   return (
     <div className="auth-page">
       <div className="auth-card">
         <div className="brand auth-brand">
           <div className="brand-mark">B</div>
-          <div>
-            <strong>BidWatch</strong>
-            <span>Internal bid tracker</span>
-          </div>
+          <div><strong>BidWatch</strong><span>Procurement workspace</span></div>
         </div>
-        <h1>Keep every bid in sight.</h1>
-        <p>
-          Track opportunities, deadlines, ownership, documents and submissions
-          in one place.
-        </p>
-        <button className="primary wide" onClick={onSignIn}>
-          Sign in / Sign up
-        </button>
-        <small>Use the provisioned Google account assigned to you by a BidWatch administrator. Authentication is handled by Google; BidWatch does not receive your Google password.</small>
-        {notice && <div className="form-error">{notice}</div>}
+        <h1>{titles[mode]}</h1>
+        <p>Track opportunities, deadlines, ownership, documents and submissions in one place.</p>
+        {mode === 'signin' && (
+          <>
+            <button className="primary wide" type="button" onClick={onSignIn}>Continue with Google</button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '18px 0', color: '#89939b', fontSize: 11 }}>
+              <span style={{ height: 1, background: '#e3e8eb', flex: 1 }} /> OR CONTINUE WITH EMAIL <span style={{ height: 1, background: '#e3e8eb', flex: 1 }} />
+            </div>
+          </>
+        )}
+        <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+          {mode === 'signup' && (
+            <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+              Full name
+              <input autoComplete="name" value={name} onChange={event => setName(event.target.value)} required maxLength={120} style={authInputStyle} />
+            </label>
+          )}
+          <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+            Email address
+            <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254} style={authInputStyle} />
+          </label>
+          {(mode === 'signin' || mode === 'signup') && (
+            <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+              Password
+              <input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} required minLength={mode === 'signup' ? 10 : 1} style={authInputStyle} />
+            </label>
+          )}
+          {mode === 'signup' && (
+            <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+              Confirm password
+              <input type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} required minLength={10} style={authInputStyle} />
+            </label>
+          )}
+          {error && <div className="form-error" role="alert">{error}</div>}
+          {message && <div style={{ background: '#edf7f1', border: '1px solid #c9e5d4', color: '#286344', borderRadius: 5, padding: 10, fontSize: 12 }} role="status">{message}</div>}
+          <button className="primary wide" type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in with email' : mode === 'signup' ? 'Create account' : mode === 'reset' ? 'Send reset link' : 'Resend verification email'}</button>
+        </form>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 16, fontSize: 11 }}>
+          {mode === 'signin' ? (
+            <>
+              <button type="button" className="link-button" onClick={() => { setMode('signup'); setError(''); setMessage(''); }}>Create an account</button>
+              <button type="button" className="link-button" onClick={() => { setMode('reset'); setError(''); setMessage(''); }}>Forgot password?</button>
+            </>
+          ) : (
+            <button type="button" className="link-button" onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>Back to sign in</button>
+          )}
+          {mode === 'verify' && <button type="button" className="link-button" onClick={() => { setMode('verify'); setMessage(''); }}>Resend verification</button>}
+        </div>
+        {mode === 'signin' && notice && <div className="form-error">{notice}</div>}
+        <small>By continuing, you agree to use BidWatch only for authorised procurement and business activities.</small>
       </div>
     </div>
+  );
+}
+
+const authInputStyle: React.CSSProperties = {
+  width: '100%', boxSizing: 'border-box', border: '1px solid #d6dde2', borderRadius: 5,
+  padding: '11px 12px', font: 'inherit', fontSize: 13, color: '#17202a', background: '#fff',
+};
+
+function PasswordRecoveryScreen() {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    setMessage('');
+    if (password.length < 10) return setError('Use a password with at least 10 characters.');
+    if (password !== confirmation) return setError('Your passwords do not match.');
+    setBusy(true);
+    try {
+      await auth.updatePassword(password);
+      await auth.signOut();
+      setMessage('Your password has been updated. Please sign in with your new password.');
+      window.location.href = window.location.pathname;
+    } catch (cause: any) {
+      setError(cause?.message || 'We could not update your password. Request a new reset link and try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="auth-page"><div className="auth-card">
+      <div className="brand auth-brand"><div className="brand-mark">B</div><div><strong>BidWatch</strong><span>Account security</span></div></div>
+      <h1>Choose a new password.</h1>
+      <p>Use at least 10 characters and avoid reusing a password from another service.</p>
+      <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+        <input aria-label="New password" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} minLength={10} required style={authInputStyle} />
+        <input aria-label="Confirm new password" type="password" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} minLength={10} required style={authInputStyle} />
+        {error && <div className="form-error" role="alert">{error}</div>}
+        {message && <div role="status">{message}</div>}
+        <button className="primary wide" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>
+      </form>
+    </div></div>
   );
 }
 function displayBidTitle(title: string) {
