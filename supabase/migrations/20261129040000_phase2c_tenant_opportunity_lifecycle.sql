@@ -11,7 +11,7 @@ create table public.organisation_opportunity_events (
   organisation_id uuid not null references public.organisations(id) on delete restrict,
   organisation_opportunity_id uuid not null,
   event_type text not null,
-  actor_user_id uuid references auth.users(id) on delete set null,
+  actor_user_id uuid references auth.users(id) on delete restrict,
   from_state text,
   to_state text,
   reason text,
