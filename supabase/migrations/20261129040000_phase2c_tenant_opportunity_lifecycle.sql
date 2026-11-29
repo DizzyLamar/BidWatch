@@ -100,6 +100,12 @@ begin
   ) then
     raise exception 'active organisation membership required' using errcode = '42501';
   end if;
+  if not exists (
+    select 1 from public.organisations o
+    where o.id = p_organisation_id and o.status = 'active'
+  ) then
+    raise exception 'active organisation required' using errcode = '42501';
+  end if;
 
   if p_action = 'create' then
     if p_canonical_opportunity_id is null then
