@@ -429,6 +429,28 @@ export default function App() {
     clearApiCache();
   }
 
+  async function createOrganisation(details: { name: string; country: string; industry?: string; size?: string; website?: string }) {
+    setOrganisationError('');
+    try {
+      const response = await api.post('/api/organisations', details);
+      const choices: Organisation[] = response.data.organisations || [];
+      const created = response.data.organisation as Organisation | undefined;
+      if (!created || !choices.some(item => item.id === created.id)) {
+        throw new Error('Your workspace was created, but we could not load it. Refresh to continue.');
+      }
+      setOrganisationChoices(choices);
+      api.setOrganisationId(created.id);
+      setActiveOrganisationId(created.id);
+      setPendingOrganisationId(created.id);
+      setOrganisationReady(true);
+      setLoading(true);
+      clearApiCache();
+    } catch (cause: any) {
+      setOrganisationError(cause?.message || 'We could not create your organisation. Please try again.');
+      throw cause;
+    }
+  }
+
   async function finishOnboarding() {
     try {
       await api.put('/api/me/onboarding', { completed: true });
@@ -522,7 +544,14 @@ export default function App() {
             </select>
             <button className="organisation-gate__continue" disabled={!pendingOrganisationId} onClick={chooseOrganisation}>Continue</button>
           </>
-        ) : <button className="organisation-gate__continue" onClick={signOut}>Sign out</button>}
+        ) : (
+          <OrganisationOnboarding
+            email={user.email}
+            error={organisationError}
+            onCreate={createOrganisation}
+            onSignOut={signOut}
+          />
+        )}
       </div>
     </main>
   );
@@ -1017,6 +1046,144 @@ function PasswordRecoveryScreen() {
     </div></div>
   );
 }
+type OrganisationDetails = { name: string; country: string; industry?: string; size?: string; website?: string };
+
+const COUNTRY_OPTIONS = [
+  'Afghanistan','Albania','Algeria','Andorra','Angola','Antigua and Barbuda','Argentina','Armenia','Australia','Austria','Azerbaijan',
+  'Bahamas','Bahrain','Bangladesh','Barbados','Belarus','Belgium','Belize','Benin','Bhutan','Bolivia','Bosnia and Herzegovina','Botswana','Brazil','Brunei','Bulgaria','Burkina Faso','Burundi',
+  'Cabo Verde','Cambodia','Cameroon','Canada','Central African Republic','Chad','Chile','China','Colombia','Comoros','Congo','Costa Rica','Côte d’Ivoire','Croatia','Cuba','Cyprus','Czechia',
+  'Democratic Republic of the Congo','Denmark','Djibouti','Dominica','Dominican Republic',
+  'Ecuador','Egypt','El Salvador','Equatorial Guinea','Eritrea','Estonia','Eswatini','Ethiopia',
+  'Fiji','Finland','France',
+  'Gabon','Gambia','Georgia','Germany','Ghana','Greece','Grenada','Guatemala','Guinea','Guinea-Bissau','Guyana',
+  'Haiti','Honduras','Hungary',
+  'Iceland','India','Indonesia','Iran','Iraq','Ireland','Israel','Italy',
+  'Jamaica','Japan','Jordan',
+  'Kazakhstan','Kenya','Kiribati','Kuwait','Kyrgyzstan',
+  'Laos','Latvia','Lebanon','Lesotho','Liberia','Libya','Liechtenstein','Lithuania','Luxembourg',
+  'Madagascar','Malawi','Malaysia','Maldives','Mali','Malta','Marshall Islands','Mauritania','Mauritius','Mexico','Micronesia','Moldova','Monaco','Mongolia','Montenegro','Morocco','Mozambique','Myanmar',
+  'Namibia','Nauru','Nepal','Netherlands','New Zealand','Nicaragua','Niger','Nigeria','North Korea','North Macedonia','Norway',
+  'Oman',
+  'Pakistan','Palau','Palestine','Panama','Papua New Guinea','Paraguay','Peru','Philippines','Poland','Portugal',
+  'Qatar',
+  'Romania','Russia','Rwanda',
+  'Saint Kitts and Nevis','Saint Lucia','Saint Vincent and the Grenadines','Samoa','San Marino','Sao Tome and Principe','Saudi Arabia','Senegal','Serbia','Seychelles','Sierra Leone','Singapore','Slovakia','Slovenia','Solomon Islands','Somalia','South Africa','South Korea','South Sudan','Spain','Sri Lanka','Sudan','Suriname','Sweden','Switzerland','Syria',
+  'Taiwan','Tajikistan','Tanzania','Thailand','Timor-Leste','Togo','Tonga','Trinidad and Tobago','Tunisia','Türkiye','Turkmenistan','Tuvalu',
+  'Uganda','Ukraine','United Arab Emirates','United Kingdom','United States','Uruguay','Uzbekistan',
+  'Vanuatu','Vatican City','Venezuela','Vietnam',
+  'Yemen',
+  'Zambia','Zimbabwe',
+];
+
+function OrganisationOnboarding({ email, error, onCreate, onSignOut }: {
+  email: string;
+  error: string;
+  onCreate: (details: OrganisationDetails) => Promise<void>;
+  onSignOut: () => void;
+}) {
+  const [step, setStep] = useState(1);
+  const [details, setDetails] = useState<OrganisationDetails>({ name: '', country: '', industry: '', size: '', website: '' });
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+  const fieldStyle: React.CSSProperties = {
+    width: '100%', boxSizing: 'border-box', border: '1px solid #d6dde2', borderRadius: 5,
+    padding: '11px 12px', font: 'inherit', fontSize: 13, color: '#17202a', background: '#fff',
+  };
+  function update<K extends keyof OrganisationDetails>(key: K, value: OrganisationDetails[K]) {
+    setDetails(current => ({ ...current, [key]: value }));
+  }
+  async function submit() {
+    setFormError('');
+    if (details.name.trim().length < 2) return setFormError('Enter an organisation name with at least 2 characters.');
+    if (!details.country) return setFormError('Choose the country where your organisation operates.');
+    if (details.website && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(details.website.trim())) {
+      return setFormError('Enter a valid website address beginning with https:// or http://.');
+    }
+    setBusy(true);
+    try {
+      await onCreate({
+        name: details.name.trim(),
+        country: details.country,
+        industry: details.industry || undefined,
+        size: details.size || undefined,
+        website: details.website.trim() || undefined,
+      });
+    } catch (cause: any) {
+      setFormError(cause?.message || 'We could not create your workspace. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div style={{ marginTop: 22, textAlign: 'left' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 18 }}>
+        <div>
+          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.12em', color: '#78858e' }}>WORKSPACE SETUP · STEP {step} OF 2</div>
+          <div style={{ display: 'flex', gap: 5, marginTop: 8 }}>
+            <span style={{ height: 3, width: 42, background: '#17202a', borderRadius: 4 }} />
+            <span style={{ height: 3, width: 42, background: step === 2 ? '#17202a' : '#e0e5e8', borderRadius: 4 }} />
+          </div>
+        </div>
+        <span style={{ fontSize: 11, color: '#78858e' }}>{email}</span>
+      </div>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      {step === 1 ? (
+        <>
+          <h2 style={{ fontSize: 18, margin: '0 0 6px', color: '#17202a' }}>Set up your workspace</h2>
+          <p style={{ fontSize: 12, color: '#69757e', lineHeight: 1.5, margin: '0 0 18px' }}>Start with the basics. You will become the Owner of this organisation.</p>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a', marginBottom: 13 }}>
+            Organisation name *
+            <input value={details.name} onChange={event => update('name', event.target.value)} maxLength={120} placeholder="e.g. Acme Technologies" style={fieldStyle} />
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a' }}>
+            Country *
+            <select value={details.country} onChange={event => update('country', event.target.value)} style={fieldStyle}>
+              <option value="">Select a country</option>
+              {COUNTRY_OPTIONS.map(country => <option key={country} value={country}>{country}</option>)}
+            </select>
+          </label>
+          <button className="organisation-gate__continue" style={{ width: '100%', marginTop: 18 }} onClick={() => {
+            if (details.name.trim().length < 2) return setFormError('Enter an organisation name with at least 2 characters.');
+            if (!details.country) return setFormError('Choose a country.');
+            setFormError('');
+            setStep(2);
+          }}>Continue</button>
+        </>
+      ) : (
+        <>
+          <h2 style={{ fontSize: 18, margin: '0 0 6px', color: '#17202a' }}>A little more about your organisation</h2>
+          <p style={{ fontSize: 12, color: '#69757e', lineHeight: 1.5, margin: '0 0 18px' }}>These details are optional and help us understand your procurement context.</p>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a', marginBottom: 13 }}>
+            Industry
+            <select value={details.industry} onChange={event => update('industry', event.target.value)} style={fieldStyle}>
+              <option value="">Select an industry (optional)</option>
+              {['ICT and technology','Cybersecurity','Construction and engineering','Consulting and professional services','General procurement','Manufacturing','Healthcare','Education','Other'].map(value => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a', marginBottom: 13 }}>
+            Organisation size
+            <select value={details.size} onChange={event => update('size', event.target.value)} style={fieldStyle}>
+              <option value="">Select team size (optional)</option>
+              <option value="1">Just me</option><option value="2-10">2–10</option><option value="11-50">11–50</option>
+              <option value="51-200">51–200</option><option value="201-500">201–500</option><option value="501+">501+</option>
+            </select>
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a' }}>
+            Website
+            <input type="url" value={details.website} onChange={event => update('website', event.target.value)} maxLength={255} placeholder="https://example.com" style={fieldStyle} />
+          </label>
+          {formError && <div className="form-error" role="alert">{formError}</div>}
+          <div style={{ display: 'flex', gap: 9, marginTop: 18 }}>
+            <button className="secondary" style={{ flex: 1 }} disabled={busy} onClick={() => { setFormError(''); setStep(1); }}>Back</button>
+            <button className="organisation-gate__continue" style={{ flex: 2, marginTop: 0 }} disabled={busy} onClick={submit}>{busy ? 'Creating workspace…' : 'Create workspace'}</button>
+          </div>
+        </>
+      )}
+      <button type="button" className="link-button" style={{ marginTop: 16 }} onClick={onSignOut}>Sign out</button>
+    </div>
+  );
+}
+
 function displayBidTitle(title: string) {
   const value = title.trim();
   if (!value) return 'Untitled bid';
