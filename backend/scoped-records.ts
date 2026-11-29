@@ -63,7 +63,7 @@ export function createScopedRecordRepository(
       options: { limit?: number; cursor?: { createdAt: string; id: string } } = {},
     ) {
       const requestedLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit as number) : 500;
-      const limit = Math.max(1, Math.min(requestedLimit, 1000));
+      const limit = Math.max(1, Math.min(requestedLimit, 999));
       const query = client().from('app_records').select('id,table_name,record,created_at')
         .eq('table_name', table);
       if (options.cursor) {
