@@ -55,13 +55,26 @@ begin
   end if;
 
   perform public.manage_organisation_opportunity(
+    'transition', v_org_a, v_user_a, null, v_pursuit_a, 'pursuing', null, '{}'::jsonb, null
+  );
+
+  perform public.manage_organisation_opportunity(
     'update_classification', v_org_a, v_user_a, null, v_pursuit_a, null, null,
     '{"relevance_score": 88, "matched_terms": ["penetration testing"]}'::jsonb, 'local classifier update'
   );
 
-  perform public.manage_organisation_opportunity(
-    'transition', v_org_a, v_user_a, null, v_pursuit_a, 'pursuing', null, '{}'::jsonb, null
-  );
+  if (select state from public.organisation_opportunities where id = v_pursuit_a and organisation_id = v_org_a) <> 'pursuing' then
+    raise exception 'classification update changed the manual lifecycle state';
+  end if;
+
+  begin
+    perform public.manage_organisation_opportunity(
+      'transition', v_org_b, v_user_b, null, v_pursuit_a, 'watching', null, '{}'::jsonb, null
+    );
+    raise exception 'cross-tenant pursuit update unexpectedly succeeded';
+  exception when no_data_found then
+    null;
+  end;
 
   -- A pursuit must not convert to a tender owned by the other organisation.
   begin
@@ -92,6 +105,11 @@ begin
   perform public.manage_organisation_opportunity(
     'transition', v_org_b, v_user_b, null, v_pursuit_b, 'new', null, '{}'::jsonb, 'Explicitly restored'
   );
+
+  if (select state from public.organisation_opportunities where id = v_pursuit_b and organisation_id = v_org_b) <> 'new'
+    or (select dismissed_at from public.organisation_opportunities where id = v_pursuit_b and organisation_id = v_org_b) is not null then
+    raise exception 'restore did not return the pursuit to new and clear dismissed_at';
+  end if;
 
   select count(*) into v_event_count
   from public.organisation_opportunity_events
