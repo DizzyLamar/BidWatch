@@ -73,6 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(npx supabase status -o env)"
+          export DB_URL
+          export SUPABASE_DB_URL="$DB_URL"
           export SUPABASE_URL="$API_URL"
           export SUPABASE_ANON_KEY="$ANON_KEY"
           export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
