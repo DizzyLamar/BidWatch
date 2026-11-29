@@ -79,10 +79,20 @@ test('scope or actor absence blocks writes before database access', async () => 
   assert.equal(client.calls.length, 0);
 });
 
+test('explicit authorisation is required before accessing lifecycle data', async () => {
+  const client = fakeClient();
+  const service = createTenantOpportunityLifecycleService(
+    client, () => ({ kind: 'organisation', organisationId: organisationA }),
+    () => actorA, () => false,
+  );
+  await assert.rejects(service.create(canonicalId), /lifecycle permission is required/);
+  assert.equal(client.calls.length, 0);
+});
+
 test('invalid IDs, lifecycle targets, and mismatched conversion arguments are rejected', async () => {
   const client = fakeClient();
   const service = createTenantOpportunityLifecycleService(
-    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => actorA,
+    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => actorA, () => true,
   );
   await assert.rejects(service.create('not-a-uuid'), /canonical opportunity UUID/);
   await assert.rejects(service.transition(pursuitId, 'converted'), /same-organisation tender/);
@@ -95,7 +105,7 @@ test('invalid IDs, lifecycle targets, and mismatched conversion arguments are re
 test('classification inputs are bounded and validated', async () => {
   const client = fakeClient();
   const service = createTenantOpportunityLifecycleService(
-    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => actorA,
+    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => actorA, () => true,
   );
   await assert.rejects(service.updateClassification(pursuitId, { relevance_score: 101 }), /between 0 and 100/);
   await assert.rejects(service.updateClassification(pursuitId, { matched_terms: Array(101).fill('term') }), /at most 100 strings/);
@@ -108,7 +118,7 @@ test('classification inputs are bounded and validated', async () => {
 test('audit reads always include the active organisation predicate and bounded limit', async () => {
   const client = fakeClient();
   const service = createTenantOpportunityLifecycleService(
-    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => actorA,
+    client, () => ({ kind: 'organisation', organisationId: organisationA }), () => actorA, () => true,
   );
   await service.listEvents(pursuitId, 10000);
   const query = (client as any).lastQuery;
