@@ -66,6 +66,9 @@ jobs:
           export PHASE2B_BACKFILL_REPORT_PATH="artifacts/phase-2b-ci-backfill.json"
           npm run phase2b:backfill
           npm run test:integration
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+          npm run test:browser
       - name: Stop local Supabase
         if: always()
         run: npx supabase stop
