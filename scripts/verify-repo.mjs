@@ -68,8 +68,16 @@ if (!scopedRecords.includes("query.eq('scope_type', 'global').is('organisation_i
 if (!scopedRecords.includes('scope_type: GLOBAL_COLLECTIONS.has(table) ? \'global\' : \'organisation\'')) failures.push('New app records are not assigned an explicit scope.');
 
 const routeLines = backend.split('\n').filter(line => /^\s*['"](GET|POST|PUT|DELETE) /.test(line));
+// These routes intentionally run before a user has an organisation membership.
+// They authenticate the identity and enforce their own verified-email / invitation checks.
+const preOrganisationAuthRoutes = new Set([
+  "'GET /api/invitations'",
+  "'POST /api/invitations/:id/accept'",
+  "'POST /api/organisations'",
+]);
 for (const line of routeLines) {
-  if (line.includes('requireAuth()') && !line.includes('requireOrganisation()') && !line.includes("'GET /api/organisations'")) {
+  const route = line.trim().split(': [')[0];
+  if (line.includes('requireAuth()') && !line.includes('requireOrganisation()') && !line.includes("'GET /api/organisations'") && !preOrganisationAuthRoutes.has(route)) {
     failures.push('An authenticated API route is missing organisation membership middleware.');
   }
   if (line.includes('/api/internal/') && !line.includes('validCronSecret(ctx)')) {
