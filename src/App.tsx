@@ -353,7 +353,7 @@ export default function App() {
           setLoading(false);
           setOrganisationError(choices.length
             ? 'Choose the organisation you want to work in.'
-            : 'Your account does not have an active organisation membership. Ask an organisation administrator for access.');
+            : 'You do not have a workspace yet. Create one below or accept an invitation if you have been invited.');
         }
       } catch (e: any) {
         if (cancelled) return;
