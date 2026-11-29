@@ -54,7 +54,8 @@ export const api = {
 
 export const auth = {
   async getUser() {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (error) throw error;
     if (!user) return null;
     return {
       userId: user.id,
@@ -68,10 +69,45 @@ export const auth = {
   async signIn() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin + window.location.pathname + window.location.hash },
+      options: { redirectTo: window.location.origin + window.location.pathname },
     });
     if (error) throw error;
-    return { user: null };
+  },
+  async signInWithPassword(email: string, password: string) {
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+    if (error) throw error;
+    return data;
+  },
+  async signUp(email: string, password: string, name: string) {
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim().toLowerCase(),
+      password,
+      options: {
+        data: { full_name: name.trim(), name: name.trim() },
+        emailRedirectTo: window.location.origin + window.location.pathname,
+      },
+    });
+    if (error) throw error;
+    return data;
+  },
+  async resendVerification(email: string) {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: window.location.origin + window.location.pathname },
+    });
+    if (error) throw error;
+  },
+  async sendPasswordReset(email: string) {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+      redirectTo: window.location.origin + window.location.pathname + '?password-reset=1',
+    });
+    if (error) throw error;
+  },
+  async updatePassword(password: string) {
+    const { data, error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+    return data;
   },
   async signOut() {
     localStorage.removeItem('bidwatch-auth-present');
