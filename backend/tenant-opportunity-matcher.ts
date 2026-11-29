@@ -151,7 +151,7 @@ export function matchOpportunityToOrganisation(
 
   const partnerOnly = base.fitLevel === 'partner'
     || (categoryMatches.length > 0 && categoryMatches.every(category => PARTNER_CATEGORIES.has(category)));
-  if (partnerOnly && profile.partnerInterest === false) {
+  if (partnerOnly && profile.partnerInterest !== true) {
     return {
       ...baseResult,
       decision: 'excluded',
