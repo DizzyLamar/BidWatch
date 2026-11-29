@@ -461,6 +461,17 @@ export async function reminderHandler(_event: unknown) {
   };
 }
 
+function isLocalShadowComparisonEnabled(): boolean {
+  if (process.env.PHASE2C_SHADOW_COMPARE !== '1') return false;
+  try {
+    const databaseUrl = new URL(process.env.SUPABASE_URL || '');
+    return ['http:', 'https:'].includes(databaseUrl.protocol)
+      && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(databaseUrl.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export const handler = router({
   'POST /api/internal/reminders': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await reminderHandler(ctx); return json(result, result.statusCode); }],
   'POST /api/internal/opportunity-scan': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await procurementDiscoveryHandler(ctx); return json(result, result.statusCode); }],
@@ -469,17 +480,16 @@ export const handler = router({
   'PUT /api/me/onboarding': [requireAuth(), requireOrganisation(), async ctx => { const u = await actor(ctx); const completed = Boolean((ctx.body as Record<string, unknown>)?.completed); const next = { ...u, onboardingCompleted: completed, updatedAt: now() }; await db.update('users', [{ id: u.id, record: next }]); return json({ onboardingCompleted: completed }); }],
   'GET /api/config': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { await ensureDefaultCategories(); const records = await listAll<{ name: string; active: boolean }>('categories'); return json({ categories: records.filter(x => x.active).map(x => x.name), categoryRecords: records, statuses: STATUSES }); }],
   'GET /api/opportunities/sources': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => json({ sources: DISCOVERY_SOURCES })],
-  'GET /api/opportunities/shadow-compare': [requireAuth(), requireOrganisation(), requirePermission('bids.view'), async () => {
+  'GET /api/opportunities/shadow-compare': [
+    // Disabled deployments must not call Supabase Auth or query tenant records.
+    // The disabled response contains no tenant data and is safe before authentication.
+    async () => {
+      if (!isLocalShadowComparisonEnabled()) {
+        return json({ enabled: false, mode: 'disabled', reason: 'Shadow comparison is available only when explicitly enabled against a local Supabase database.' });
+      }
+    },
+    requireAuth(), requireOrganisation(), requirePermission('bids.view'), async () => {
     const maxRecords = 5000;
-    let localDatabase = false;
-    try {
-      const databaseUrl = new URL(process.env.SUPABASE_URL || '');
-      localDatabase = ['http:', 'https:'].includes(databaseUrl.protocol)
-        && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(databaseUrl.hostname);
-    } catch { /* A missing or invalid URL must keep shadow reads disabled. */ }
-    if (process.env.PHASE2C_SHADOW_COMPARE !== '1' || !localDatabase) {
-      return json({ enabled: false, mode: 'disabled', reason: 'Shadow comparison is available only when explicitly enabled against a local Supabase database.' });
-    }
 
     // Use raw tenant-scoped legacy records: the UI adapter collapses corroborating
     // sources and hides dismissed records, neither of which is valid for reconciliation.
