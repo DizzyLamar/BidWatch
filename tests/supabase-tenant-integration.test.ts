@@ -75,6 +75,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
   const profileIds: string[] = [];
   const recordIds: string[] = [];
   const lifecyclePursuitIds: string[] = [];
+  const lifecycleCanonicalIds: string[] = [];
   let httpServer: ReturnType<ReturnType<typeof express>['listen']> | null = null;
   let apiBaseUrl = '';
   const tokens = new Map<string, string>();
@@ -285,6 +286,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       }).select('id').single();
       assert.ifError(canonical.error);
       assert.ok(canonical.data?.id);
+      lifecycleCanonicalIds.push(canonical.data.id);
 
       const createA = await apiRequest(userA, orgA, `/api/opportunities/${canonical.data.id}/pursuit`, {
         method: 'POST', body: JSON.stringify({
@@ -951,6 +953,11 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         delete from public.organisation_opportunities where id in (${ids});
         commit;
       `], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      if (lifecycleCanonicalIds.length) {
+        const canonicalIds = lifecycleCanonicalIds.map(id => { assert.match(id, /^[0-9a-f-]{36}$/i); return `'${id}'`; }).join(',');
+        const { error } = await admin.from('canonical_opportunities').delete().in('id', lifecycleCanonicalIds);
+        if (error) throw error;
+      }
     }
     for (const organisationId of organisationIds) {
       // Remove every tenant-owned test record, including activity rows created
