@@ -22,7 +22,8 @@
     "tests",
     "scripts/migrate-legacy-attachments.ts",
     "scripts/phase-2b-dry-run.ts",
-    "scripts/phase-2b-backfill.ts"
+    "scripts/phase-2b-backfill.ts",
+    "scripts/phase-2-production-preflight.ts"
   ],
   "exclude": [
     "backend/realtime.ts",
