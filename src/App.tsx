@@ -33,6 +33,7 @@ import BidWorkspace from './BidWorkspace';
 
 type Role = 'Member' | 'Authorised' | 'Admin';
 type Organisation = { id: string; name: string; slug: string; roleName: string };
+type OrganisationInvitation = { id: string; organisationId: string; organisationName: string; roleName: string; invitedAt: string };
 type Status =
   | 'New'
   | 'Reviewing'
@@ -212,6 +213,7 @@ export default function App() {
   const [passwordRecovery, setPasswordRecovery] = useState(() => window.location.hash.includes('type=recovery'));
   const [profile, setProfile] = useState<User | null>(null);
   const [organisationChoices, setOrganisationChoices] = useState<Organisation[]>([]);
+  const [pendingInvitations, setPendingInvitations] = useState<OrganisationInvitation[]>([]);
   const [activeOrganisationId, setActiveOrganisationId] = useState('');
   const [pendingOrganisationId, setPendingOrganisationId] = useState('');
   const [organisationReady, setOrganisationReady] = useState(false);
@@ -328,10 +330,14 @@ export default function App() {
     let cancelled = false;
     (async () => {
       try {
-        const response = await api.get('/api/organisations');
+        const [response, invitationResponse] = await Promise.all([
+          api.get('/api/organisations'),
+          api.get('/api/invitations').catch(() => ({ data: { invitations: [] } })),
+        ]);
         const choices: Organisation[] = response.data.organisations || [];
         if (cancelled) return;
         setOrganisationChoices(choices);
+        setPendingInvitations(invitationResponse.data.invitations || []);
         const saved = api.getOrganisationId();
         const selected = choices.find(item => item.id === saved);
         const initial = selected || (choices.length === 1 ? choices[0] : null);
@@ -427,6 +433,35 @@ export default function App() {
     setOrganisationError('');
     setLoading(true);
     clearApiCache();
+  }
+
+  async function acceptInvitation(invitationId: string) {
+    setOrganisationError('');
+    try {
+      const accepted = await api.post(`/api/invitations/${encodeURIComponent(invitationId)}/accept`, {});
+      const response = await api.get('/api/organisations');
+      const choices: Organisation[] = response.data.organisations || [];
+      setOrganisationChoices(choices);
+      setPendingInvitations(current => current.filter(item => item.id !== invitationId));
+      const selected = choices.find(item => item.id === accepted.data.organisationId) || (choices.length === 1 ? choices[0] : null);
+      if (selected && choices.length === 1) {
+        api.setOrganisationId(selected.id);
+        setActiveOrganisationId(selected.id);
+        setPendingOrganisationId(selected.id);
+        setOrganisationReady(true);
+        setLoading(true);
+        clearApiCache();
+      } else {
+        api.setOrganisationId(null);
+        setPendingOrganisationId(selected?.id || '');
+        setOrganisationReady(false);
+        setLoading(false);
+        setOrganisationError('Invitation accepted. Choose the organisation you want to open.');
+      }
+    } catch (cause: any) {
+      setOrganisationError(cause?.message || 'We could not accept that invitation. Please ask the organisation administrator to resend it.');
+      throw cause;
+    }
   }
 
   async function createOrganisation(details: { name: string; country: string; industry?: string; size?: string; website?: string }) {
@@ -548,6 +583,8 @@ export default function App() {
           <OrganisationOnboarding
             email={user.email}
             error={organisationError}
+            invitations={pendingInvitations}
+            onAcceptInvitation={acceptInvitation}
             onCreate={createOrganisation}
             onSignOut={signOut}
           />
@@ -1075,9 +1112,11 @@ const COUNTRY_OPTIONS = [
   'Zambia','Zimbabwe',
 ];
 
-function OrganisationOnboarding({ email, error, onCreate, onSignOut }: {
+function OrganisationOnboarding({ email, error, invitations, onAcceptInvitation, onCreate, onSignOut }: {
   email: string;
   error: string;
+  invitations: OrganisationInvitation[];
+  onAcceptInvitation: (invitationId: string) => Promise<void>;
   onCreate: (details: OrganisationDetails) => Promise<void>;
   onSignOut: () => void;
 }) {
@@ -1127,6 +1166,26 @@ function OrganisationOnboarding({ email, error, onCreate, onSignOut }: {
         <span style={{ fontSize: 11, color: '#78858e' }}>{email}</span>
       </div>
       {error && <div className="form-error" role="alert">{error}</div>}
+      {invitations.length > 0 && (
+        <section style={{ border: '1px solid #d9e2e8', borderRadius: 6, padding: 13, marginBottom: 20 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#66747e', marginBottom: 10 }}>PENDING INVITATIONS</div>
+          {invitations.map(invitation => (
+            <div key={invitation.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '9px 0', borderTop: '1px solid #edf0f2' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#17202a' }}>{invitation.organisationName}</div>
+                <div style={{ fontSize: 11, color: '#78858e', marginTop: 3 }}>Invited as {invitation.roleName}</div>
+              </div>
+              <button type="button" className="primary" disabled={busy} onClick={async () => {
+                setFormError('');
+                setBusy(true);
+                try { await onAcceptInvitation(invitation.id); }
+                catch (cause: any) { setFormError(cause?.message || 'Invitation could not be accepted.'); }
+                finally { setBusy(false); }
+              }}>Accept</button>
+            </div>
+          ))}
+        </section>
+      )}
       {step === 1 ? (
         <>
           <h2 style={{ fontSize: 18, margin: '0 0 6px', color: '#17202a' }}>Set up your workspace</h2>
