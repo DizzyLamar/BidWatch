@@ -50,6 +50,7 @@ function activeOrganisation(getScope: () => DatabaseScope | null): string {
 
 function safeReason(reason?: string): string | null {
   if (reason === undefined || reason === null) return null;
+  if (typeof reason !== 'string') throw new Error('Lifecycle reason must be text.');
   const value = reason.trim();
   if (!value) return null;
   if (value.length > 500) throw new Error('Lifecycle reason must be 500 characters or fewer.');
@@ -57,6 +58,9 @@ function safeReason(reason?: string): string | null {
 }
 
 function safeClassification(value: TenantOpportunityClassification = {}): TenantOpportunityClassification {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Opportunity classification must be an object.');
+  }
   const result: TenantOpportunityClassification = {};
   if (value.fit_level !== undefined) {
     if (value.fit_level !== null && !['direct', 'partner', 'peripheral'].includes(value.fit_level)) {
@@ -71,6 +75,9 @@ function safeClassification(value: TenantOpportunityClassification = {}): Tenant
     result.relevance_score = value.relevance_score;
   }
   if (value.classification_version !== undefined) {
+    if (value.classification_version !== null && typeof value.classification_version !== 'string') {
+      throw new Error('Classification version must be text.');
+    }
     result.classification_version = value.classification_version === null ? null : value.classification_version.slice(0, 120);
   }
   for (const key of ['matched_categories', 'matched_terms'] as const) {
@@ -83,6 +90,9 @@ function safeClassification(value: TenantOpportunityClassification = {}): Tenant
     }
   }
   if (value.classification_reason !== undefined) {
+    if (value.classification_reason !== null && typeof value.classification_reason !== 'string') {
+      throw new Error('Classification reason must be text.');
+    }
     result.classification_reason = value.classification_reason === null
       ? null : value.classification_reason.slice(0, 1000);
   }
@@ -151,6 +161,9 @@ export function createTenantOpportunityLifecycleService(
       toState: TenantLifecycleState,
       options: { tenderId?: string; reason?: string } = {},
     ) {
+      if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new Error('Lifecycle transition options must be an object.');
+      }
       if (!STATES.has(toState)) throw new Error('Invalid target lifecycle state.');
       if (toState === 'converted' && !options.tenderId) {
         throw new Error('A same-organisation tender is required for conversion.');
