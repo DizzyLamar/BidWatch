@@ -322,7 +322,10 @@ function lifecycleFailure(cause: unknown, fallback: string) {
   if (/does not belong|membership required|active organisation required|permission is required/i.test(message)) {
     return error('The requested operation is not permitted for this organisation.', 403);
   }
-  if (/required|valid|invalid|must be|characters|score|fit level|arrays|transition|terminal|dismissed|only be supplied/i.test(message)) {
+  if (/transition is not permitted|converted opportunities are terminal|dismissed opportunities can only be restored/i.test(message)) {
+    return error('That lifecycle transition is not allowed from the current state.', 409);
+  }
+  if (/required|valid|invalid|must be|characters|score|fit level|arrays|only be supplied/i.test(message)) {
     return error(message, 400);
   }
   return error(fallback, 500);
