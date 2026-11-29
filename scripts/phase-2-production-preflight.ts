@@ -104,7 +104,7 @@ export function validatePreflightTarget(target: PreflightTarget) {
 export function buildProductionPreflightSql(organisationId: string): string {
   if (!UUID.test(organisationId)) throw new Error('Invalid organisation UUID for preflight SQL.');
   const org = "'" + organisationId.toLowerCase() + "'::uuid";
-  return String.raw\`BEGIN TRANSACTION READ ONLY;
+  return String.raw`BEGIN TRANSACTION READ ONLY;
 SELECT jsonb_build_object(
   'migrationVersions', (
     SELECT coalesce(jsonb_agg(version::text ORDER BY version), '[]'::jsonb)
@@ -220,7 +220,7 @@ SELECT jsonb_build_object(
     )
   )
 );
-COMMIT;\`;
+COMMIT;`;
 }
 
 function runPsql(sql: string, connection: ReturnType<typeof validatePreflightTarget>) {
@@ -276,6 +276,10 @@ export function assessPreflight(report: any) {
   const dataBlockers = [
     ...(!organisationReady ? ['legacy_organisation_missing_or_inactive'] : []),
     ...(Number(legacy.updatesNotOrganisationScoped || 0) ? ['updates_not_organisation_scoped'] : []),
+    ...(Number(legacy.updatesMissingSourceId || 0) ? ['updates_missing_source_id'] : []),
+    ...(Number(legacy.updatesMissingTitle || 0) ? ['updates_missing_title'] : []),
+    ...(Number(legacy.updatesMissingUrl || 0) ? ['updates_missing_url'] : []),
+    ...(Number(legacy.updatesMissingState || 0) ? ['updates_missing_state'] : []),
     ...(Number(legacy.sourceRunsNotGlobalScope || 0) ? ['source_runs_not_global_scope'] : []),
     ...(Number(legacy.importedTenderInvalidId || 0) ? ['imported_tender_invalid_id'] : []),
     ...(Number(legacy.importedTenderMissing || 0) ? ['imported_tender_missing'] : []),
