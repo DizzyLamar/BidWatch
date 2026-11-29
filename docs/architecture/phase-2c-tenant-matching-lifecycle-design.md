@@ -216,3 +216,32 @@ npm run test:integration
 The lifecycle SQL test reads the local CLI `DB_URL` (or `SUPABASE_DB_URL`), rejects non-loopback database hosts, and wraps all fixture writes in a transaction that is rolled back. It must not be pointed at a hosted project.
 
 This implementation does not enable production reads/writes, perform a backfill, alter Data API exposure, or switch the active UI.
+
+
+## 12. API and UI integration
+
+The backend now exposes authenticated organisation-scoped routes:
+
+- `GET /api/opportunities/pursuits` — bounded tenant-only pursuit listing.
+- `GET /api/opportunities/:legacyId/lifecycle` — resolves a tenant-owned legacy discovery record to its safe legacy canonical key and returns only that organisation's pursuit.
+- `POST /api/opportunities/legacy/:legacyId/pursuit` — creates the tenant pursuit using classification stored on the tenant-owned discovery record; clients cannot supply a tenant or actor.
+- `PATCH /api/opportunities/:id/classification` — updates only classification fields.
+- `PATCH /api/opportunities/:id/state` — applies a validated transition and optional same-tenant tender conversion.
+- `GET /api/opportunities/:id/events` — returns a bounded, tenant-filtered event history.
+
+All routes use the existing authenticated user, selected active organisation and permission middleware. The lifecycle service additionally verifies the request scope and permission before using the server-side Supabase client. Cross-tenant known-ID updates return not found; cross-tenant tender conversion is forbidden.
+
+The discovery detail now contains an organisation workflow panel for canonicalised records, with track, watch, qualify, pursue, dismiss, restore, convert-to-existing-tender and decision-history actions. A separate organisation pipeline shows the active tenant's tracked pursuits. Records without a safe canonical identity remain untrackable in this panel; the UI does not invent or fuzzy-merge canonical identities.
+
+### Verification scenarios added
+
+- Real authenticated HTTP requests create independent pursuit rows for two organisations against one canonical opportunity.
+- A tenant cannot list or mutate another tenant's pursuit.
+- Classification updates preserve lifecycle state.
+- A tenant cannot convert to another organisation's tender; a same-organisation tender succeeds.
+- Dismissal and restoration clear the dismissal timestamp.
+- Audit history is visible only within its owning organisation and cannot be updated.
+- Legacy discovery-to-canonical mapping is deterministic and tenant-scoped.
+- The integration test tears down its append-only fixtures only inside a disposable loopback Supabase database; it temporarily disables the append-only trigger only for fixture cleanup after immutability assertions have run.
+
+These changes remain unmerged and un-deployed. Production migration, backfill, read/write cutover and Storage operations remain blocked pending a verified restorable backup, recovery rehearsal and explicit release approval.
