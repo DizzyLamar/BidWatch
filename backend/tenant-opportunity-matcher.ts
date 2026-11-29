@@ -62,7 +62,7 @@ function boundedList(values: unknown, maxItems = 64, maxLength = 120): string[] 
 
 function containsTerm(haystack: string, term: string): boolean {
   const normalized = normalize(term);
-  if (!normalized || normalized.length < 3) return false;
+  if (!normalized) return false;
   // Word boundaries avoid matching short terms inside unrelated words.
   const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp('(^|[^\\p{L}\\p{N}])' + escaped + '($|[^\\p{L}\\p{N}])', 'u').test(haystack);
