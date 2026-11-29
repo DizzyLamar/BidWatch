@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import { createTenantOpportunityLifecycleService } from '../backend/tenant-opportunity-lifecycle';
 
 const organisationA = randomUUID();
-const organisationB = randomUUID();
 const actorA = randomUUID();
 const canonicalId = randomUUID();
 const pursuitId = randomUUID();
@@ -31,6 +30,7 @@ function fakeClient() {
         },
       };
       query.table = table;
+      (client as any).lastQuery = query;
       return query;
     },
   };
@@ -109,7 +109,11 @@ test('audit reads always include the active organisation predicate and bounded l
   );
   await service.listEvents(pursuitId, 10000);
   const query = (client as any).lastQuery;
-  assert.equal(query, undefined);
-  // Verify the fluent query was scoped by instrumenting the from method below.
-  assert.ok(client.rows.length === 0);
+  assert.equal(query.table, 'organisation_opportunity_events');
+  assert.deepEqual(query.filters, {
+    organisation_id: organisationA,
+    organisation_opportunity_id: pursuitId,
+  });
+  assert.equal(query.limitValue, 100);
+  assert.deepEqual(query.orders.map((item: unknown[]) => item[0]), ['created_at', 'id']);
 });
