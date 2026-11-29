@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { Request, Response as ExpressResponse } from 'express';
 import type { DatabaseScope } from '../backend/scoped-records';
 
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -29,7 +29,7 @@ type Context = {
     isPlatformAdmin: boolean;
   };
   req: Request;
-  res: Response;
+  res: ExpressResponse;
 };
 
 test('local Supabase Auth and PostgREST enforce real organisation boundaries', async t => {
@@ -178,7 +178,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
           ...(organisationId ? { 'x-organisation-id': organisationId } : {}),
         },
       } as Request,
-      res: {} as Response,
+      res: {} as ExpressResponse,
     } satisfies Context;
 
     const authResult = await runtime.requireAuth()(ctx);
@@ -277,13 +277,13 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       });
     }
 
-    async function expectJson<T>(response: Response, expectedStatus: number): Promise<T> {
+    async function expectJson<T>(response: globalThis.Response, expectedStatus: number): Promise<T> {
       const body = await response.text();
       assert.equal(response.status, expectedStatus, body);
       return JSON.parse(body) as T;
     }
 
-    async function expectStatus(response: Response, expectedStatus: number): Promise<void> {
+    async function expectStatus(response: globalThis.Response, expectedStatus: number): Promise<void> {
       const body = await response.text();
       assert.equal(response.status, expectedStatus, body);
     }
@@ -962,7 +962,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       const ctx = {
         body: {}, params: {}, query: {},
         req: { headers: {} } as Request,
-        res: {} as Response,
+        res: {} as ExpressResponse,
       } satisfies Context;
       const result = await resolveOrganisation(ctx);
       assert.equal((result as { status?: number })?.status, 401);
