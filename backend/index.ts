@@ -550,39 +550,19 @@ export const handler = router({
   'POST /api/invitations/:id/accept': [requireAuth(), async ctx => {
     if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
     if (!ctx.user.emailVerified) return error('Verify your email address before accepting an invitation.', 403);
-    const { data: profileRow, error: profileError } = await supabaseAdmin.from('app_records')
-      .select('record').eq('table_name', 'users').eq('scope_type', 'global')
-      .contains('record', { userId: ctx.user.userId }).limit(1).maybeSingle();
-    if (profileError) throw new Error(profileError.message);
-    const profile = profileRow?.record as Record<string, unknown> | undefined;
-    if (!profile || String(profile.email || '').toLowerCase() !== ctx.user.email.toLowerCase()) {
-      return error('The verified account does not match the invited BidWatch identity.', 403);
-    }
-    const { data: membership, error: lookupError } = await supabaseAdmin.from('organisation_members')
-      .select('id,organisation_id,role_id,status').eq('id', ctx.params.id)
-      .eq('user_id', ctx.user.userId).eq('status', 'invited').maybeSingle();
-    if (lookupError) throw new Error(lookupError.message);
-    if (!membership) return error('This invitation is invalid, expired or has already been used.', 404);
-    const { data: organisation, error: organisationError } = await supabaseAdmin.from('organisations')
-      .select('id,name,status').eq('id', membership.organisation_id).maybeSingle();
-    if (organisationError) throw new Error(organisationError.message);
-    if (!organisation || organisation.status !== 'active') return error('This organisation is not available.', 409);
-    const { data: accepted, error: acceptError } = await supabaseAdmin.from('organisation_members')
-      .update({ status: 'active', joined_at: now(), updated_at: now() })
-      .eq('id', membership.id).eq('user_id', ctx.user.userId).eq('status', 'invited')
-      .select('id').maybeSingle();
-    if (acceptError) throw new Error(acceptError.message);
-    if (!accepted) return error('This invitation has already been accepted or is no longer available.', 409);
-    await supabaseAdmin.from('app_records').insert({
-      table_name: 'security_activity',
-      record: {
-        actorId: ctx.user.userId, actorEmail: ctx.user.email, actorName: ctx.user.name,
-        action: 'member.invitation_accepted', target: membership.organisation_id,
-        detail: 'Verified account explicitly accepted an organisation invitation.', createdAt: now(),
-      },
-      scope_type: 'organisation', organisation_id: membership.organisation_id,
+    const { data, error: acceptError } = await supabaseAdmin.rpc('accept_bidwatch_invitation', {
+      p_user_id: ctx.user.userId,
+      p_membership_id: ctx.params.id,
     });
-    return json({ ok: true, organisationId: membership.organisation_id });
+    if (acceptError) {
+      const message = acceptError.message || '';
+      if (/Verify the invited email|does not match|invalid or has already been used|expired|not available/i.test(message)) {
+        return error(message, /expired/i.test(message) ? 410 : 403);
+      }
+      console.error('Invitation acceptance failed:', message);
+      return error('We could not accept this invitation. Please try again.', 500);
+    }
+    return json({ ok: true, organisationId: data?.organisationId });
   }],
   'POST /api/organisations': [requireAuth(), async ctx => {
     if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
