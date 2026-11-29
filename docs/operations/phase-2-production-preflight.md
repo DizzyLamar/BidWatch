@@ -46,7 +46,7 @@ For the shared session pooler, use the session-mode URL from Supabase's Connect 
 ## Interpreting the report
 
 - `productionTouched: false`, `databaseWrites: false`, and `transactionReadOnly: true` are invariant output fields.
-- `schemaReady` and `dataReady` describe only the checks this command can observe.
+- `schemaReady` describes the schema checks; `dataChecksClear` means the limited aggregate checks found no known data blockers. `dataReady` remains `false` because a full legacy dry-run is still required.
 - `productionReady` is deliberately hard-coded to `false`. A read-only preflight cannot prove a restoration rehearsal, and it cannot grant approval for schema migration or backfill.
 - Any missing schema object, unexpected browser-role grant, unsafe legacy reference, invalid tenant scope, or active backfill run is reported as a blocker.
 - The report contains aggregate counts and validation codes only. Do not add raw payloads, titles, URLs, emails, or other production record values to the report.
