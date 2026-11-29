@@ -17,7 +17,8 @@
     "test:browser": "node --import tsx --test tests/browser-tenant-isolation.test.ts",
     "bootstrap:platform-admin": "tsx scripts/bootstrap-platform-admin.ts",
     "phase2b:dry-run": "tsx scripts/phase-2b-dry-run.ts",
-    "phase2b:backfill": "tsx scripts/phase-2b-backfill.ts"
+    "phase2b:backfill": "tsx scripts/phase-2b-backfill.ts",
+    "phase2:production-preflight": "tsx scripts/phase-2-production-preflight.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",
