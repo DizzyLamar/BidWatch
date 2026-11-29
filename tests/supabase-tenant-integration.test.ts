@@ -277,6 +277,17 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       });
     }
 
+    async function expectJson<T>(response: Response, expectedStatus: number): Promise<T> {
+      const body = await response.text();
+      assert.equal(response.status, expectedStatus, body);
+      return JSON.parse(body) as T;
+    }
+
+    async function expectStatus(response: Response, expectedStatus: number): Promise<void> {
+      const body = await response.text();
+      assert.equal(response.status, expectedStatus, body);
+    }
+
     await t.test('tenant opportunity lifecycle API enforces two-organisation isolation', async () => {
       const legacyOpportunityId = randomUUID();
       const canonical = await admin.from('canonical_opportunities').insert({
@@ -312,23 +323,20 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
           classification: { fit_level: 'direct', relevance_score: 82, matched_categories: ['Cybersecurity'] },
         }),
       });
-      assert.equal(createA.status, 201, await createA.text());
-      const createdA = await createA.json() as { pursuit: { id: string; state: string } };
+      const createdA = await expectJson<{ pursuit: { id: string; state: string } }>(createA, 201);
       assert.ok(createdA.pursuit.id);
       lifecyclePursuitIds.push(createdA.pursuit.id);
       assert.equal(createdA.pursuit.state, 'new');
 
       const lifecycleMapping = await apiRequest(userA, orgA, `/api/opportunities/${legacyOpportunityId}/lifecycle`);
-      assert.equal(lifecycleMapping.status, 200, await lifecycleMapping.text());
-      const mappingBody = await lifecycleMapping.json() as { canonicalOpportunityId: string; pursuit: { id: string } };
+      const mappingBody = await expectJson<{ canonicalOpportunityId: string; pursuit: { id: string } }>(lifecycleMapping, 200);
       assert.equal(mappingBody.canonicalOpportunityId, canonical.data.id);
       assert.equal(mappingBody.pursuit.id, createdA.pursuit.id);
 
       const idempotentCreate = await apiRequest(userA, orgA, `/api/opportunities/legacy/${legacyOpportunityId}/pursuit`, {
         method: 'POST', body: JSON.stringify({}),
       });
-      assert.equal(idempotentCreate.status, 201, await idempotentCreate.text());
-      const idempotentBody = await idempotentCreate.json() as { pursuit: { id: string } };
+      const idempotentBody = await expectJson<{ pursuit: { id: string } }>(idempotentCreate, 201);
       assert.equal(idempotentBody.pursuit.id, createdA.pursuit.id);
 
       const createB = await apiRequest(userB, orgB, `/api/opportunities/${canonical.data.id}/pursuit`, {
@@ -336,35 +344,32 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
           classification: { fit_level: 'partner', relevance_score: 61 },
         }),
       });
-      assert.equal(createB.status, 201, await createB.text());
-      const createdB = await createB.json() as { pursuit: { id: string; state: string } };
+      const createdB = await expectJson<{ pursuit: { id: string; state: string } }>(createB, 201);
       assert.notEqual(createdA.pursuit.id, createdB.pursuit.id);
       lifecyclePursuitIds.push(createdB.pursuit.id);
 
       const pursuitsA = await apiRequest(userA, orgA, '/api/opportunities/pursuits');
-      assert.equal(pursuitsA.status, 200, await pursuitsA.text());
-      const pursuitsBodyA = await pursuitsA.json() as { pursuits: Array<{ id: string; organisation_id: string }> };
+      const pursuitsBodyA = await expectJson<{ pursuits: Array<{ id: string; organisation_id: string }> }>(pursuitsA, 200);
       assert.ok(pursuitsBodyA.pursuits.some(item => item.id === createdA.pursuit.id));
       assert.ok(pursuitsBodyA.pursuits.every(item => item.organisation_id === orgA));
       const pursuitsB = await apiRequest(userB, orgB, '/api/opportunities/pursuits');
-      assert.equal(pursuitsB.status, 200, await pursuitsB.text());
-      const pursuitsBodyB = await pursuitsB.json() as { pursuits: Array<{ id: string; organisation_id: string }> };
+      const pursuitsBodyB = await expectJson<{ pursuits: Array<{ id: string; organisation_id: string }> }>(pursuitsB, 200);
       assert.ok(pursuitsBodyB.pursuits.some(item => item.id === createdB.pursuit.id));
       assert.ok(pursuitsBodyB.pursuits.every(item => item.organisation_id === orgB));
       const invalidPursuitCursor = await apiRequest(userA, orgA, '/api/opportunities/pursuits?cursor=not-json');
-      assert.equal(invalidPursuitCursor.status, 400, await invalidPursuitCursor.text());
+      await expectStatus(invalidPursuitCursor, 400);
 
       const crossTenantUpdate = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/state`, {
         method: 'PATCH', body: JSON.stringify({ state: 'watching' }),
       });
-      assert.equal(crossTenantUpdate.status, 404, await crossTenantUpdate.text());
+      await expectStatus(crossTenantUpdate, 404);
 
       const classificationUpdate = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/classification`, {
         method: 'PATCH', body: JSON.stringify({
           classification: { relevance_score: 91, matched_terms: ['penetration testing'] },
         }),
       });
-      assert.equal(classificationUpdate.status, 200, await classificationUpdate.text());
+      await expectStatus(classificationUpdate, 200);
       const persistedAfterClassification = await admin.from('organisation_opportunities')
         .select('state,relevance_score').eq('id', createdA.pursuit.id).single();
       assert.ifError(persistedAfterClassification.error);
@@ -375,38 +380,36 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         const transition = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
           method: 'PATCH', body: JSON.stringify({ state }),
         });
-        assert.equal(transition.status, 200, await transition.text());
+        await expectStatus(transition, 200);
       }
 
       const crossTenantConversion = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
         method: 'PATCH', body: JSON.stringify({ state: 'converted', tenderId: tenderB }),
       });
-      assert.equal(crossTenantConversion.status, 403, await crossTenantConversion.text());
+      await expectStatus(crossTenantConversion, 403);
 
       const conversion = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
         method: 'PATCH', body: JSON.stringify({ state: 'converted', tenderId: tenderA }),
       });
-      assert.equal(conversion.status, 200, await conversion.text());
+      await expectStatus(conversion, 200);
 
       const eventsA = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/events`);
-      assert.equal(eventsA.status, 200, await eventsA.text());
-      const eventsBodyA = await eventsA.json() as { events: Array<{ event_type: string; organisation_id: string }> };
+      const eventsBodyA = await expectJson<{ events: Array<{ event_type: string; organisation_id: string }> }>(eventsA, 200);
       assert.ok(eventsBodyA.events.some(event => event.event_type === 'converted'));
       assert.ok(eventsBodyA.events.every(event => event.organisation_id === orgA));
 
       const eventsB = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/events`);
-      assert.equal(eventsB.status, 200, await eventsB.text());
-      const eventsBodyB = await eventsB.json() as { events: unknown[] };
+      const eventsBodyB = await expectJson<{ events: unknown[] }>(eventsB, 200);
       assert.equal(eventsBodyB.events.length, 0, 'tenant B must not see tenant A audit events');
 
       const dismiss = await apiRequest(userB, orgB, `/api/opportunities/${createdB.pursuit.id}/state`, {
         method: 'PATCH', body: JSON.stringify({ state: 'dismissed', reason: 'Outside delivery capability' }),
       });
-      assert.equal(dismiss.status, 200, await dismiss.text());
+      await expectStatus(dismiss, 200);
       const restore = await apiRequest(userB, orgB, `/api/opportunities/${createdB.pursuit.id}/state`, {
         method: 'PATCH', body: JSON.stringify({ state: 'new', reason: 'Reconsidered' }),
       });
-      assert.equal(restore.status, 200, await restore.text());
+      await expectStatus(restore, 200);
 
       const persistedRestore = await admin.from('organisation_opportunities')
         .select('state,dismissed_at').eq('id', createdB.pursuit.id).single();
@@ -982,20 +985,20 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         if (objects?.length) await admin.storage.from('bidwatch').remove(objects.map(object => `${folder}/${object.name}`));
       }
     }
-    if (lifecyclePursuitIds.length) {
-      assert.ok(databaseUrl, 'DB_URL is required to clean up append-only lifecycle fixtures in the disposable local database.');
+    if (organisationIds.length) {
+      assert.ok(databaseUrl, 'DB_URL is required to clean up lifecycle fixtures in the disposable local database.');
       const localHost = new URL(databaseUrl!).hostname;
       assert.ok(['127.0.0.1', 'localhost', '::1'].includes(localHost), 'Refusing lifecycle fixture cleanup against a remote database.');
-      const ids = lifecyclePursuitIds.map(id => {
+      const tenantIds = organisationIds.map(id => {
         assert.match(id, /^[0-9a-f-]{36}$/i);
         return `'${id}'`;
       }).join(',');
       execFileSync('psql', [databaseUrl!, '-v', 'ON_ERROR_STOP=1', '-c', `
         begin;
         alter table public.organisation_opportunity_events disable trigger organisation_opportunity_events_append_only;
-        delete from public.organisation_opportunity_events where organisation_opportunity_id in (${ids});
+        delete from public.organisation_opportunity_events where organisation_id in (${tenantIds});
         alter table public.organisation_opportunity_events enable trigger organisation_opportunity_events_append_only;
-        delete from public.organisation_opportunities where id in (${ids});
+        delete from public.organisation_opportunities where organisation_id in (${tenantIds});
         commit;
       `], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       if (lifecycleCanonicalIds.length) {
