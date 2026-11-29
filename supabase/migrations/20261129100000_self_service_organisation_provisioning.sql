@@ -27,6 +27,11 @@ create table if not exists public.organisation_subscriptions (
   constraint organisation_subscriptions_status_check check (status in ('active', 'trialing', 'past_due', 'cancelled', 'suspended'))
 );
 
+insert into public.organisation_subscriptions (organisation_id, plan_code, status, current_period_start)
+select id, 'free', 'active', created_at
+from public.organisations
+on conflict (organisation_id) do nothing;
+
 alter table public.organisation_subscriptions enable row level security;
 revoke all on table public.organisation_subscriptions from public, anon, authenticated;
 grant select, insert, update, delete on table public.organisation_subscriptions to service_role;
