@@ -183,7 +183,17 @@ async function loadLegacy(client: any) {
     .in('table_name', ['opportunity_updates', 'opportunity_changes'])
     .eq('organisation_id', organisationId));
   const runRows = await readAllRows(client, builder => builder.eq('table_name', 'opportunity_source_runs'));
-  const tenderRows = await readAllRows(client, builder => builder.eq('table_name', 'tenders'));
+  const importedTenderIds = [...new Set(organisationRows
+    .filter(row => row.table_name === 'opportunity_updates' && isObject(row.record) &&
+      row.record.state === 'imported' && typeof row.record.importedTenderId === 'string' &&
+      UUID.test(row.record.importedTenderId))
+    .map(row => String(row.record.importedTenderId).toLowerCase()))];
+  const tenderRows: LegacyRow[] = [];
+  for (let offset = 0; offset < importedTenderIds.length; offset += 100) {
+    const batch = importedTenderIds.slice(offset, offset + 100);
+    tenderRows.push(...await readAllRows(client, builder =>
+      builder.eq('table_name', 'tenders').in('id', batch)));
+  }
   return { organisationId, updates: organisationRows.filter(row => row.table_name === 'opportunity_updates'),
     changes: organisationRows.filter(row => row.table_name === 'opportunity_changes'), runs: runRows, tenders: tenderRows };
 }
@@ -196,21 +206,32 @@ function selectLegacyBatch(legacy: Awaited<ReturnType<typeof loadLegacy>>, reque
   if (requestedIds === undefined) {
     return { legacy, requestedRecordIds: null as string[] | null, effectiveRecordIds: null as string[] | null, unresolvedRecordIds: [] as string[] };
   }
-  const requested = new Set(requestedIds);
-  const available = new Set([
-    ...legacy.updates, ...legacy.changes, ...legacy.runs, ...legacy.tenders,
-  ].map(row => row.id));
-  const unresolvedRecordIds = requestedIds.filter(id => !available.has(id));
-  const updates = legacy.updates.filter(row => requested.has(row.id));
-  const updateIds = new Set(updates.map(row => row.id));
+  const requested = new Set(requestedIds.map(id => id.toLowerCase()));
+  const requestedChanges = legacy.changes.filter(row => requested.has(row.id.toLowerCase()));
+  const requestedParentUpdateIds = new Set(requestedChanges
+    .filter(row => isObject(row.record) && typeof row.record.opportunityUpdateId === 'string')
+    .map(row => String(row.record.opportunityUpdateId).toLowerCase()));
+  // A history record is only migratable together with its parent update. Selecting
+  // the change therefore expands the batch to the parent and its complete history chain.
+  const updates = legacy.updates.filter(row =>
+    requested.has(row.id.toLowerCase()) || requestedParentUpdateIds.has(row.id.toLowerCase()));
+  const updateIds = new Set(updates.map(row => row.id.toLowerCase()));
   const changes = legacy.changes.filter(row =>
-    requested.has(row.id) || (isObject(row.record) && updateIds.has(String(row.record.opportunityUpdateId || ''))));
-  const runs = legacy.runs.filter(row => requested.has(row.id));
+    requested.has(row.id.toLowerCase()) ||
+    (isObject(row.record) && updateIds.has(String(row.record.opportunityUpdateId || '').toLowerCase())));
+  const runs = legacy.runs.filter(row => requested.has(row.id.toLowerCase()));
   const referencedTenderIds = new Set(updates
     .filter(row => isObject(row.record) && row.record.state === 'imported' && typeof row.record.importedTenderId === 'string')
     .map(row => String(row.record.importedTenderId).toLowerCase()));
   const tenders = legacy.tenders.filter(row => referencedTenderIds.has(row.id.toLowerCase()));
   const selected = { ...legacy, updates, changes, runs, tenders };
+  // Tenders are dependencies, not backfill records. A tender ID is considered
+  // resolved only when it is actually referenced by a selected imported update.
+  const available = new Set([
+    ...legacy.updates, ...legacy.changes, ...legacy.runs,
+    ...tenders,
+  ].map(row => row.id.toLowerCase()));
+  const unresolvedRecordIds = requestedIds.filter(id => !available.has(id.toLowerCase()));
   const effectiveRecordIds = [...updates, ...changes, ...runs].map(row => row.id);
   return { legacy: selected, requestedRecordIds: requestedIds, effectiveRecordIds, unresolvedRecordIds };
 }
