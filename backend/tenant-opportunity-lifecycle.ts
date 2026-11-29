@@ -22,7 +22,7 @@ export type TenantOpportunityLifecycleEvent = {
   organisation_id: string;
   organisation_opportunity_id: string;
   event_type: 'created' | 'classification_updated' | 'state_changed' | 'dismissed' | 'restored' | 'converted';
-  actor_user_id: string | null;
+  actor_user_id: string;
   from_state: TenantLifecycleState | null;
   to_state: TenantLifecycleState | null;
   reason: string | null;
