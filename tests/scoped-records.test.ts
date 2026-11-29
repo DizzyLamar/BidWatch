@@ -74,6 +74,13 @@ class MemoryQuery {
     }
 
     const matches = this.rows.filter(row => this.filters.every(filter => filter(row)));
+    for (const order of this.orders.slice().reverse()) {
+      matches.sort((a, b) => {
+        const left = String((a as unknown as Record<string, unknown>)[order.column]);
+        const right = String((b as unknown as Record<string, unknown>)[order.column]);
+        return left.localeCompare(right) * (order.ascending ? 1 : -1);
+      });
+    }
     if (this.action === 'select') {
       return { data: matches.slice(this.startRow, this.startRow + this.maxRows).map(row => ({ ...row, record: { ...row.record } })), error: null };
     }
