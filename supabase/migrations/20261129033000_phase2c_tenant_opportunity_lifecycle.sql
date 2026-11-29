@@ -86,7 +86,7 @@ declare
   v_terms jsonb;
   v_classification_reason text;
 begin
-  if p_action not in ('create', 'update_classification', 'transition') then
+  if p_action is null or p_action not in ('create', 'update_classification', 'transition') then
     raise exception 'unsupported lifecycle action' using errcode = '22023';
   end if;
   if p_organisation_id is null or p_actor_user_id is null then
