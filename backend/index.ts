@@ -570,7 +570,8 @@ export const handler = router({
     const classification: TenantOpportunityClassification = {
       fit_level: ['direct', 'partner', 'peripheral'].includes(String(legacy.fitLevel))
         ? legacy.fitLevel as 'direct' | 'partner' | 'peripheral' : null,
-      relevance_score: Number.isFinite(Number(legacy.relevanceScore)) ? Number(legacy.relevanceScore) : null,
+      relevance_score: legacy.relevanceScore === null || legacy.relevanceScore === undefined
+        ? null : Number.isFinite(Number(legacy.relevanceScore)) ? Number(legacy.relevanceScore) : null,
       classification_version: typeof legacy.classifierVersion === 'string' ? legacy.classifierVersion : null,
       matched_categories: Array.isArray(legacy.categories) ? legacy.categories.filter((x): x is string => typeof x === 'string').slice(0, 100) : [],
       matched_terms: Array.isArray(legacy.matchedTerms) ? legacy.matchedTerms.filter((x): x is string => typeof x === 'string').slice(0, 100) : [],
