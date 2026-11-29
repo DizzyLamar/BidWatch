@@ -1,9 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
-import { db, router, json, error, requireAuth, supabaseAdmin, withDatabaseScope, type RouterContext } from './runtime';
+import { db, router, json, error, requireAuth, supabaseAdmin, withDatabaseScope, getDatabaseScope, type RouterContext } from './runtime';
 import { requireOrganisation } from './tenancy';
 import { storageService } from './storage';
 import { discoverPlatformOpportunities, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES } from './opportunity-discovery';
 import { verifyOpportunity } from './opportunity-verification';
+import { createTenantOpportunityLifecycleService, type TenantOpportunityClassification, type TenantLifecycleState } from './tenant-opportunity-lifecycle';
 import { runOrganisationTasks } from './scheduled-jobs';
 
 const now = () => new Date().toISOString();
@@ -289,6 +290,21 @@ async function securityLog(ctx: RouterContext, action: string, target: string, d
 async function tenderLog(tenderId: string, ctx: RouterContext, action: string, detail = '') { const u = await actor(ctx); await db.add('activity', [{ tenderId, actorId: ctx.user!.userId, actorName: u.name, action, detail, createdAt: now() }]); }
 async function requireTender(id: string) { return getById<Tender>('tenders', id); }
 
+function tenantLifecycle(ctx: RouterContext, permission: Permission) {
+  return createTenantOpportunityLifecycleService(
+    supabaseAdmin,
+    getDatabaseScope,
+    () => ctx.user?.userId || null,
+    () => Boolean(ctx.organisation?.permissions.includes(permission)),
+  );
+}
+
+function requestObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+}
+
+
 async function storageStats(ctx: RouterContext) {
   if (!ctx.organisation) throw new Error('Organisation context is unavailable.');
   const attachments = await listAll<{ filename: string; size: number; path: string; legacyPath?: string }>('attachments');
@@ -465,6 +481,59 @@ export const handler = router({
   'GET /api/me': [requireAuth(), requireOrganisation(), async ctx => { const u = await currentUser(ctx); if (!u) return error('Your Google account is not provisioned for BidWatch.', 403); return json({ user: { ...u, role: u.role?.name || 'Member', isPlatformAdmin: ctx.organisation!.isPlatformAdmin, onboardingCompleted: u.onboardingCompleted === true } }); }], 'PUT /api/me/profile': [requireAuth(), requireOrganisation(), async ctx => { const u = await actor(ctx); const b = ctx.body as Record<string, unknown>; const name = text(b.name, 'title'); if (!name) return error('A display name is required.', 400); const next = { ...u, name, updatedAt: now() }; await db.update('users', [{ id: u.id, record: next }]); return json({ user: next }); }],
   'PUT /api/me/onboarding': [requireAuth(), requireOrganisation(), async ctx => { const u = await actor(ctx); const completed = Boolean((ctx.body as Record<string, unknown>)?.completed); const next = { ...u, onboardingCompleted: completed, updatedAt: now() }; await db.update('users', [{ id: u.id, record: next }]); return json({ onboardingCompleted: completed }); }],
   'GET /api/config': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { await ensureDefaultCategories(); const records = await listAll<{ name: string; active: boolean }>('categories'); return json({ categories: records.filter(x => x.active).map(x => x.name), categoryRecords: records, statuses: STATUSES }); }],
+  'POST /api/opportunities/:canonicalId/pursuit': [requireAuth(), requireOrganisation(), requirePermission('bids.create'), async ctx => {
+    const body = requestObject(ctx.body) || {};
+    const classification = requestObject(body.classification) as TenantOpportunityClassification | null;
+    if (body.classification !== undefined && !classification) return error('Classification must be an object.', 400);
+    try {
+      const pursuit = await tenantLifecycle(ctx, 'bids.create').create(
+        ctx.params.canonicalId, classification || {}, typeof body.reason === 'string' ? body.reason : undefined,
+      );
+      return json({ pursuit }, 201);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Could not create tenant opportunity.';
+      return error(message, /required|valid|Invalid|must be|characters|score|fit level|arrays/i.test(message) ? 400 : 500);
+    }
+  }],
+  'PATCH /api/opportunities/:id/classification': [requireAuth(), requireOrganisation(), requirePermission('bids.edit'), async ctx => {
+    const body = requestObject(ctx.body);
+    if (!body || !requestObject(body.classification)) return error('Classification object is required.', 400);
+    try {
+      const pursuit = await tenantLifecycle(ctx, 'bids.edit').updateClassification(
+        ctx.params.id, requestObject(body.classification) as TenantOpportunityClassification,
+        typeof body.reason === 'string' ? body.reason : undefined,
+      );
+      return json({ pursuit });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Could not update tenant opportunity classification.';
+      return error(message, /required|valid|Invalid|must be|characters|score|fit level|arrays/i.test(message) ? 400 : 500);
+    }
+  }],
+  'PATCH /api/opportunities/:id/state': [requireAuth(), requireOrganisation(), requirePermission('bids.edit'), async ctx => {
+    const body = requestObject(ctx.body);
+    if (!body || typeof body.state !== 'string') return error('A lifecycle state is required.', 400);
+    const options: { tenderId?: string; reason?: string } = {};
+    if (typeof body.tenderId === 'string') options.tenderId = body.tenderId;
+    if (typeof body.reason === 'string') options.reason = body.reason;
+    try {
+      const pursuit = await tenantLifecycle(ctx, 'bids.edit').transition(
+        ctx.params.id, body.state as TenantLifecycleState, options,
+      );
+      return json({ pursuit });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Could not transition tenant opportunity.';
+      return error(message, /required|valid|Invalid|must be|characters|transition|terminal|dismissed|converted|tender/i.test(message) ? 400 : 500);
+    }
+  }],
+  'GET /api/opportunities/:id/events': [requireAuth(), requireOrganisation(), requirePermission('bids.view'), async ctx => {
+    try {
+      const events = await tenantLifecycle(ctx, 'bids.view').listEvents(ctx.params.id);
+      return json({ events });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Could not retrieve tenant opportunity events.';
+      return error(message, /required|valid/i.test(message) ? 400 : 500);
+    }
+  }],
   'GET /api/opportunities/sources': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => json({ sources: DISCOVERY_SOURCES })],
   'GET /api/opportunities/updates': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { const updates = await listOpportunityUpdates(60); return json({ updates, meta: { build: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'unknown', count: updates.length, supabaseHost: process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).host : 'not-configured' } }); }],
   'GET /api/opportunities/watchlists': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const items = await listAll<Record<string, unknown>>('opportunity_watchlists'); return json({ watchlists: items.filter(x => x.userId === u.id).sort((a,b) => String(a.name).localeCompare(String(b.name))) }); }],
