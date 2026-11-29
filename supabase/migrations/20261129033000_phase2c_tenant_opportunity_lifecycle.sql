@@ -199,13 +199,13 @@ begin
       v_existing.state, v_row.state, v_reason,
       jsonb_build_object(
         'changed_fields', to_jsonb(array(
-          select field_name
+          select changed.field_name
           from unnest(array[
             'fit_level', 'relevance_score', 'classification_version',
             'matched_categories', 'matched_terms', 'classification_reason'
-          ]) as field_name
-          where p_classification ? field_name
-          order by field_name
+          ]) as changed(field_name)
+          where p_classification ? changed.field_name
+          order by changed.field_name
         )),
         'before', jsonb_build_object(
           'fit_level', v_existing.fit_level,
