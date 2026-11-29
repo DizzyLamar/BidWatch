@@ -5,6 +5,7 @@ import { storageService } from './storage';
 import { discoverPlatformOpportunities, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES } from './opportunity-discovery';
 import { verifyOpportunity } from './opportunity-verification';
 import { createTenantOpportunityLifecycleService, type TenantOpportunityClassification, type TenantLifecycleState } from './tenant-opportunity-lifecycle';
+import { procurementReadRepository, type OpportunityState } from './procurement-repository';
 import { runOrganisationTasks } from './scheduled-jobs';
 
 const now = () => new Date().toISOString();
@@ -541,6 +542,18 @@ export const handler = router({
     } catch (cause) {
       return lifecycleFailure(cause, 'Could not retrieve tenant opportunity events.');
     }
+  }],
+  'GET /api/opportunities/pursuits': [requireAuth(), requireOrganisation(), requirePermission('bids.view'), async ctx => {
+    const requestedState = typeof ctx.query.state === 'string' ? ctx.query.state : undefined;
+    const allowedStates = new Set<OpportunityState>(['new', 'watching', 'qualifying', 'pursuing', 'dismissed', 'converted']);
+    if (requestedState && !allowedStates.has(requestedState as OpportunityState)) return error('Invalid opportunity lifecycle filter.', 400);
+    const requestedLimit = Number(ctx.query.limit ?? 50);
+    const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(100, Math.trunc(requestedLimit))) : 50;
+    const page = await procurementReadRepository.listOrganisationOpportunitiesPage({
+      ...(requestedState ? { state: requestedState as OpportunityState } : {}),
+      limit,
+    });
+    return json({ pursuits: page.items, nextCursor: page.nextCursor });
   }],
   'GET /api/opportunities/sources': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => json({ sources: DISCOVERY_SOURCES })],
   'GET /api/opportunities/updates': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { const updates = await listOpportunityUpdates(60); return json({ updates, meta: { build: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'unknown', count: updates.length, supabaseHost: process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).host : 'not-configured' } }); }],
