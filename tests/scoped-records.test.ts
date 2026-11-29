@@ -239,6 +239,14 @@ test('keyset inventory pages remain stable when new records arrive during traver
     organisation_id: 'org-a',
     created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
   }));
+  rows.push({
+    id: 'other-tenant-newest',
+    table_name: 'opportunity_updates',
+    record: { sourceId: 'ppda', state: 'new', title: 'Other tenant record' },
+    scope_type: 'organisation',
+    organisation_id: 'org-b',
+    created_at: new Date(Date.UTC(2028, 0, 1)).toISOString(),
+  });
   const client = { from: (_table: string) => new MemoryQuery(rows) };
   const repository = createScopedRecordRepository(client, () => ({ kind: 'organisation', organisationId: 'org-a' }));
   const first = await repository.listPage<{ title: string }>('opportunity_updates', { limit: 500 });
@@ -256,6 +264,7 @@ test('keyset inventory pages remain stable when new records arrive during traver
   assert.equal(snapshot.length, 1205);
   assert.equal(new Set(snapshot.map(row => row.id)).size, 1205);
   assert.ok(!snapshot.some(row => row.id === 'new-arrival'));
+  assert.ok(!snapshot.some(row => row.id === 'other-tenant-newest'));
   assert.equal(first.items[0].id, 'opportunity-1204');
 });
 
