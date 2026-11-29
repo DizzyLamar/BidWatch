@@ -131,7 +131,7 @@ begin
     organisation_id, key, name, description, permissions, is_system
   ) values
     (v_organisation_id, 'admin', 'Administrator', 'Manage day-to-day workspace access and configuration.',
-      v_permissions - 'roles.manage' - 'settings.manage' - 'audit.view' - 'kpis.view.access' - 'kpis.view.storage', true),
+      v_permissions - 'users.manage' - 'roles.manage' - 'settings.manage' - 'audit.view' - 'kpis.view.access' - 'kpis.view.storage', true),
     (v_organisation_id, 'bid_manager', 'Bid Manager', 'Manage bids, assignments and submission workflows.',
       '["bids.view","bids.create","bids.edit","bids.assign","bids.apply","bids.decline","attachments.upload","attachments.delete","notifications.view","kpis.view.overview","kpis.view.pipeline","kpis.view.deadlines","kpis.view.submissions","kpis.view.workload","kpis.view.team"]'::jsonb, true),
     (v_organisation_id, 'member', 'Member', 'Work with assigned bids and documents.',
