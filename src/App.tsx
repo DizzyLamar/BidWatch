@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api, auth, supabase } from './platform';
 import {
   Archive,
@@ -935,7 +935,7 @@ function AuthScreen({ onSignIn, notice }: { onSignIn: () => void; notice: string
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  async function submit(event: React.FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
     setMessage('');
@@ -1039,7 +1039,7 @@ function AuthScreen({ onSignIn, notice }: { onSignIn: () => void; notice: string
   );
 }
 
-const authInputStyle: React.CSSProperties = {
+const authInputStyle: CSSProperties = {
   width: '100%', boxSizing: 'border-box', border: '1px solid #d6dde2', borderRadius: 5,
   padding: '11px 12px', font: 'inherit', fontSize: 13, color: '#17202a', background: '#fff',
 };
@@ -1050,7 +1050,7 @@ function PasswordRecoveryScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  async function submit(event: React.FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
     setMessage('');
@@ -1124,7 +1124,7 @@ function OrganisationOnboarding({ email, error, invitations, onAcceptInvitation,
   const [details, setDetails] = useState<OrganisationDetails>({ name: '', country: '', industry: '', size: '', website: '' });
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
-  const fieldStyle: React.CSSProperties = {
+  const fieldStyle: CSSProperties = {
     width: '100%', boxSizing: 'border-box', border: '1px solid #d6dde2', borderRadius: 5,
     padding: '11px 12px', font: 'inherit', fontSize: 13, color: '#17202a', background: '#fff',
   };
