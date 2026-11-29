@@ -124,7 +124,7 @@ test('Phase 2B backfill is resumable, idempotent, tenant-scoped and preserves le
     const changeOnly = await runPhase2BBackfill(admin, {
       runId: changeOnlyRunId, generatedAt: timestamp, recordIds: [changeId],
     });
-    assert.deepEqual([...changeOnly.selection.effectiveRecordIds].sort(), [updateId, changeId].sort());
+    assert.deepEqual(changeOnly.selection.effectiveRecordIds?.slice().sort(), [updateId, changeId].sort());
     assert.deepEqual(changeOnly.selection.unresolvedRecordIds, []);
     assert.equal(changeOnly.reconciliation.updateRowsAccountedFor, 1);
     assert.equal(changeOnly.reconciliation.changeRowsAccountedFor, 1);
