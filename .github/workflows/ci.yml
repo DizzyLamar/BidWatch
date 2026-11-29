@@ -73,6 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(npx supabase status -o env)"
+          export DB_URL
+          export SUPABASE_DB_URL="$DB_URL"
           export SUPABASE_URL="$API_URL"
           export SUPABASE_ANON_KEY="$ANON_KEY"
           export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
@@ -106,7 +108,7 @@ jobs:
   deploy:
     name: Deploy to Render
     needs: [verify, tenant-integration]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'APPROVED DEPLOY: ')
+    if: "github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'APPROVED DEPLOY: ')"
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
