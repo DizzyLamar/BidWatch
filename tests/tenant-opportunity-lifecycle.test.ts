@@ -99,6 +99,9 @@ test('classification inputs are bounded and validated', async () => {
   );
   await assert.rejects(service.updateClassification(pursuitId, { relevance_score: 101 }), /between 0 and 100/);
   await assert.rejects(service.updateClassification(pursuitId, { matched_terms: Array(101).fill('term') }), /at most 100 strings/);
+  await assert.rejects(service.updateClassification(pursuitId, { classification_version: 42 as any }), /version must be text/);
+  await assert.rejects(service.updateClassification(pursuitId, { classification_reason: 42 as any }), /reason must be text/);
+  await assert.rejects(service.transition(pursuitId, 'dismissed', { reason: 42 as any }), /reason must be text/);
   assert.equal(client.calls.length, 0);
 });
 
