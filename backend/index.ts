@@ -1,12 +1,14 @@
 import { timingSafeEqual } from 'node:crypto';
+import { readPagedLegacyInventory } from './legacy-opportunity-inventory';
 import { db, router, json, error, requireAuth, supabaseAdmin, withDatabaseScope, getDatabaseScope, type RouterContext } from './runtime';
 import { requireOrganisation } from './tenancy';
 import { storageService } from './storage';
-import { discoverPlatformOpportunities, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES } from './opportunity-discovery';
+import { discoverPlatformOpportunities, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
 import { verifyOpportunity } from './opportunity-verification';
 import { createTenantOpportunityLifecycleService, type TenantOpportunityClassification, type TenantLifecycleState } from './tenant-opportunity-lifecycle';
 import { procurementReadRepository, type OpportunityState } from './procurement-repository';
 import { runOrganisationTasks } from './scheduled-jobs';
+import { buildOpportunityShadowComparison } from './opportunity-shadow';
 
 const now = () => new Date().toISOString();
 
@@ -501,6 +503,18 @@ export async function reminderHandler(_event: unknown) {
   };
 }
 
+function isLocalShadowComparisonEnabled(): boolean {
+  if (process.env.PHASE2C_SHADOW_COMPARE !== '1') return false;
+  try {
+    const databaseUrl = new URL(process.env.SUPABASE_URL || '');
+    return ['http:', 'https:'].includes(databaseUrl.protocol)
+      && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(databaseUrl.hostname);
+  } catch {
+    return false;
+  }
+}
+
+
 export const handler = router({
   'POST /api/internal/reminders': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await reminderHandler(ctx); return json(result, result.statusCode); }],
   'POST /api/internal/opportunity-scan': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await procurementDiscoveryHandler(ctx); return json(result, result.statusCode); }],
@@ -609,6 +623,51 @@ export const handler = router({
     return json({ pursuits: page.items, nextCursor: page.nextCursor });
   }],
   'GET /api/opportunities/sources': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => json({ sources: DISCOVERY_SOURCES })],
+  'GET /api/opportunities/shadow-compare': [
+    // Disabled deployments must not call Supabase Auth or query tenant records.
+    // The disabled response contains no tenant data and is safe before authentication.
+    async () => {
+      if (!isLocalShadowComparisonEnabled()) {
+        return json({ enabled: false, mode: 'disabled', reason: 'Shadow comparison is available only when explicitly enabled against a local Supabase database.' });
+      }
+    },
+    requireAuth(), requireOrganisation(), requirePermission('bids.view'), async () => {
+    const maxRecords = 5000;
+
+    // Use raw tenant-scoped legacy records: the UI adapter collapses corroborating
+    // sources and hides dismissed records, neither of which is valid for reconciliation.
+    const [legacy, canonical] = await Promise.all([
+      readPagedLegacyInventory(
+        options => db.listPage<OpportunityUpdate>('opportunity_updates', options),
+        { maxRecords, pageSize: 500 },
+      ),
+      (async () => {
+        const items = [];
+        let cursor: { updatedAt: string; id: string } | undefined;
+        let complete = false;
+        while (items.length < maxRecords) {
+          const page = await procurementReadRepository.listOrganisationOpportunityIdentitiesPage({
+            limit: Math.min(100, maxRecords - items.length),
+            ...(cursor ? { cursor } : {}),
+          });
+          items.push(...page.items);
+          if (!page.nextCursor) {
+            complete = true;
+            break;
+          }
+          cursor = page.nextCursor;
+        }
+        return { items, complete };
+      })(),
+    ]);
+
+    const comparison = buildOpportunityShadowComparison(
+      legacy.items.map(item => ({ id: item.id, sourceId: item.sourceId, state: item.state })),
+      canonical.items.map(item => ({ canonical_key: item.canonical_opportunities.canonical_key, state: item.state })),
+      legacy.complete && canonical.complete,
+    );
+    return json({ enabled: true, mode: 'shadow-only', comparison });
+  }],
   'GET /api/opportunities/updates': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { const updates = await listOpportunityUpdates(60); return json({ updates, meta: { build: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'unknown', count: updates.length, supabaseHost: process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).host : 'not-configured' } }); }],
   'GET /api/opportunities/watchlists': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const items = await listAll<Record<string, unknown>>('opportunity_watchlists'); return json({ watchlists: items.filter(x => x.userId === u.id).sort((a,b) => String(a.name).localeCompare(String(b.name))) }); }],
   'POST /api/opportunities/watchlists': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const b = ctx.body as Record<string, unknown>; const name = text(b.name, 'title'); if (!name) return error('Watchlist name is required.', 400); const filters = b.filters && typeof b.filters === 'object' ? b.filters : {}; const [id] = await db.add('opportunity_watchlists', [{ userId: u.id, name, filters, createdAt: now(), updatedAt: now() }]); if (!id) return error('Could not save watchlist.', 500); return json({ watchlist: await getById<Record<string, unknown>>('opportunity_watchlists', id) }, 201); }],
