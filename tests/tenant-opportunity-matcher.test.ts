@@ -57,6 +57,21 @@ test('explicit excluded category takes precedence over positive capability match
   assert.equal(result.fitLevel, null);
 });
 
+test('raw evidence category is excluded even when baseline categories are empty', () => {
+  const result = matchOpportunityToOrganisation({
+    title: 'General procurement notice',
+    category: 'Cybersecurity',
+  }, {
+    relevanceScore: 90,
+    categories: [],
+    matchedTerms: [],
+    fitLevel: 'direct',
+    reason: 'Baseline category unavailable',
+  }, profile({ excludedCategories: ['Cybersecurity'] }));
+  assert.equal(result.decision, 'excluded');
+  assert.deepEqual(result.reasonCodes, ['excluded_category']);
+});
+
 test('explicit excluded terms and buyers prevent a match', () => {
   const termResult = matchOpportunityToOrganisation(evidence, base, profile({
     capabilityTerms: ['firewall'],
