@@ -278,6 +278,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
     }
 
     await t.test('tenant opportunity lifecycle API enforces two-organisation isolation', async () => {
+      const legacyOpportunityId = randomUUID();
       const canonical = await admin.from('canonical_opportunities').insert({
         canonical_key: 'legacy:integration-test:' + legacyOpportunityId,
         title: 'API lifecycle integration opportunity',
@@ -287,7 +288,6 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.ifError(canonical.error);
       assert.ok(canonical.data?.id);
       lifecycleCanonicalIds.push(canonical.data.id);
-      const legacyOpportunityId = randomUUID();
       const legacyRecord = await admin.from('app_records').insert({
         id: legacyOpportunityId,
         table_name: 'opportunity_updates',
