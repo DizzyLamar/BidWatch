@@ -38,7 +38,7 @@ create index organisation_opportunity_events_tenant_parent_created_idx
   on public.organisation_opportunity_events (organisation_id, organisation_opportunity_id, created_at desc, id desc);
 
 alter table public.organisation_opportunity_events enable row level security;
-revoke all on table public.organisation_opportunity_events from public, anon, authenticated;
+revoke all on table public.organisation_opportunity_events from public, anon, authenticated, service_role;
 grant select, insert on table public.organisation_opportunity_events to service_role;
 
 create or replace function public.reject_organisation_opportunity_event_mutation()
@@ -194,7 +194,33 @@ begin
     ) values (
       p_organisation_id, v_row.id, 'classification_updated', p_actor_user_id,
       v_existing.state, v_row.state, v_reason,
-      jsonb_build_object('classification_version', v_version, 'relevance_score', v_score)
+      jsonb_build_object(
+        'changed_fields', to_jsonb(array(
+          select field_name
+          from unnest(array[
+            'fit_level', 'relevance_score', 'classification_version',
+            'matched_categories', 'matched_terms', 'classification_reason'
+          ]) as field_name
+          where p_classification ? field_name
+          order by field_name
+        )),
+        'before', jsonb_build_object(
+          'fit_level', v_existing.fit_level,
+          'relevance_score', v_existing.relevance_score,
+          'classification_version', v_existing.classification_version,
+          'matched_categories', v_existing.matched_categories,
+          'matched_terms', v_existing.matched_terms,
+          'classification_reason', v_existing.classification_reason
+        ),
+        'after', jsonb_build_object(
+          'fit_level', v_row.fit_level,
+          'relevance_score', v_row.relevance_score,
+          'classification_version', v_row.classification_version,
+          'matched_categories', v_row.matched_categories,
+          'matched_terms', v_row.matched_terms,
+          'classification_reason', v_row.classification_reason
+        )
+      )
     );
     return to_jsonb(v_row);
   end if;
