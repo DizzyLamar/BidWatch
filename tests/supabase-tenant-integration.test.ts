@@ -574,7 +574,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.equal(result, undefined);
       assert.equal(ctx.organisation?.id, orgA);
       assert.equal(ctx.organisation?.roleKey, 'member');
-      assert.deepEqual(ctx.organisation?.permissions, ['bids.view', 'bids.create', 'attachments.upload', 'attachments.delete']);
+      assert.deepEqual(ctx.organisation?.permissions, ['bids.view', 'bids.create', 'bids.edit', 'attachments.upload', 'attachments.delete']);
       assert.deepEqual(currentScope, { kind: 'organisation', organisationId: orgA, legacyStorage: false });
     });
 
