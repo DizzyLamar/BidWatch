@@ -111,7 +111,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         organisation_id: organisation.id,
         key: 'member',
         name: 'Member',
-        permissions: ['bids.view', 'bids.create', 'attachments.upload', 'attachments.delete'],
+        permissions: ['bids.view', 'bids.create', 'bids.edit', 'attachments.upload', 'attachments.delete'],
         is_system: true,
       })
       .select('id')
@@ -272,6 +272,106 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         },
       });
     }
+
+    await t.test('tenant opportunity lifecycle API enforces two-organisation isolation', async () => {
+      const canonical = await admin.from('canonical_opportunities').insert({
+        canonical_key: 'api-lifecycle-' + suffix,
+        title: 'API lifecycle integration opportunity',
+        buyer_name: 'Integration Authority',
+        lifecycle_status: 'open',
+      }).select('id').single();
+      assert.ifError(canonical.error);
+      assert.ok(canonical.data?.id);
+
+      const createA = await apiRequest(userA, orgA, `/api/opportunities/${canonical.data.id}/pursuit`, {
+        method: 'POST', body: JSON.stringify({
+          classification: { fit_level: 'direct', relevance_score: 82, matched_categories: ['Cybersecurity'] },
+        }),
+      });
+      assert.equal(createA.status, 201, await createA.text());
+      const createdA = await createA.json() as { pursuit: { id: string; state: string } };
+      assert.ok(createdA.pursuit.id);
+      assert.equal(createdA.pursuit.state, 'new');
+
+      const createB = await apiRequest(userB, orgB, `/api/opportunities/${canonical.data.id}/pursuit`, {
+        method: 'POST', body: JSON.stringify({
+          classification: { fit_level: 'partner', relevance_score: 61 },
+        }),
+      });
+      assert.equal(createB.status, 201, await createB.text());
+      const createdB = await createB.json() as { pursuit: { id: string; state: string } };
+      assert.notEqual(createdA.pursuit.id, createdB.pursuit.id);
+
+      const crossTenantUpdate = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'watching' }),
+      });
+      assert.equal(crossTenantUpdate.status, 404, await crossTenantUpdate.text());
+
+      const classificationUpdate = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/classification`, {
+        method: 'PATCH', body: JSON.stringify({
+          classification: { relevance_score: 91, matched_terms: ['penetration testing'] },
+        }),
+      });
+      assert.equal(classificationUpdate.status, 200, await classificationUpdate.text());
+      const persistedAfterClassification = await admin.from('organisation_opportunities')
+        .select('state,relevance_score').eq('id', createdA.pursuit.id).single();
+      assert.ifError(persistedAfterClassification.error);
+      assert.equal(persistedAfterClassification.data.state, 'new');
+      assert.equal(Number(persistedAfterClassification.data.relevance_score), 91);
+
+      for (const state of ['watching', 'qualifying', 'pursuing']) {
+        const transition = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
+          method: 'PATCH', body: JSON.stringify({ state }),
+        });
+        assert.equal(transition.status, 200, await transition.text());
+      }
+
+      const crossTenantConversion = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'converted', tenderId: tenderB }),
+      });
+      assert.equal(crossTenantConversion.status, 403, await crossTenantConversion.text());
+
+      const conversion = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'converted', tenderId: tenderA }),
+      });
+      assert.equal(conversion.status, 200, await conversion.text());
+
+      const eventsA = await apiRequest(userA, orgA, `/api/opportunities/${createdA.pursuit.id}/events`);
+      assert.equal(eventsA.status, 200, await eventsA.text());
+      const eventsBodyA = await eventsA.json() as { events: Array<{ event_type: string; organisation_id: string }> };
+      assert.ok(eventsBodyA.events.some(event => event.event_type === 'converted'));
+      assert.ok(eventsBodyA.events.every(event => event.organisation_id === orgA));
+
+      const eventsB = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/events`);
+      assert.equal(eventsB.status, 200, await eventsB.text());
+      const eventsBodyB = await eventsB.json() as { events: unknown[] };
+      assert.equal(eventsBodyB.events.length, 0, 'tenant B must not see tenant A audit events');
+
+      const dismiss = await apiRequest(userB, orgB, `/api/opportunities/${createdB.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'dismissed', reason: 'Outside delivery capability' }),
+      });
+      assert.equal(dismiss.status, 200, await dismiss.text());
+      const restore = await apiRequest(userB, orgB, `/api/opportunities/${createdB.pursuit.id}/state`, {
+        method: 'PATCH', body: JSON.stringify({ state: 'new', reason: 'Reconsidered' }),
+      });
+      assert.equal(restore.status, 200, await restore.text());
+
+      const persistedRestore = await admin.from('organisation_opportunities')
+        .select('state,dismissed_at').eq('id', createdB.pursuit.id).single();
+      assert.ifError(persistedRestore.error);
+      assert.equal(persistedRestore.data.state, 'new');
+      assert.equal(persistedRestore.data.dismissed_at, null);
+
+      const auditMutation = await admin.from('organisation_opportunity_events')
+        .update({ reason: 'tampered' }).eq('organisation_opportunity_id', createdA.pursuit.id);
+      assert.ok(auditMutation.error, 'audit events must reject updates');
+
+      await admin.from('organisation_opportunity_events')
+        .delete().in('organisation_opportunity_id', [createdA.pursuit.id, createdB.pursuit.id]);
+      await admin.from('organisation_opportunities')
+        .delete().in('id', [createdA.pursuit.id, createdB.pursuit.id]);
+      await admin.from('canonical_opportunities').delete().eq('id', canonical.data.id);
+    });
 
     await t.test('organisation administrators can invite, accept, change roles, suspend, reactivate and remove members', async t => {
       const { data: ownerRole, error: ownerRoleLookupError } = await admin.from('organisation_roles')
