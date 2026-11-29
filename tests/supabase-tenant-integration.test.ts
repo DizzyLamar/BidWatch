@@ -366,11 +366,8 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         .update({ reason: 'tampered' }).eq('organisation_opportunity_id', createdA.pursuit.id);
       assert.ok(auditMutation.error, 'audit events must reject updates');
 
-      await admin.from('organisation_opportunity_events')
-        .delete().in('organisation_opportunity_id', [createdA.pursuit.id, createdB.pursuit.id]);
-      await admin.from('organisation_opportunities')
-        .delete().in('id', [createdA.pursuit.id, createdB.pursuit.id]);
-      await admin.from('canonical_opportunities').delete().eq('id', canonical.data.id);
+      // Append-only audit rows intentionally prevent fixture deletion. These
+      // isolated records live only in the disposable local Supabase CI project.
     });
 
     await t.test('organisation administrators can invite, accept, change roles, suspend, reactivate and remove members', async t => {
