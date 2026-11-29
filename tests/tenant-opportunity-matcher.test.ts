@@ -132,3 +132,13 @@ test('the same canonical evidence is evaluated independently for different organ
   assert.equal(excluded.decision, 'excluded');
   assert.notDeepEqual(direct, excluded);
 });
+
+
+test('non-finite profile version and threshold values fall back safely', () => {
+  const result = matchOpportunityToOrganisation(evidence, base, profile({
+    profileVersion: Number.POSITIVE_INFINITY,
+    minimumRelevanceScore: Number.NaN,
+  }));
+  assert.equal(result.profileVersion, 1);
+  assert.equal(result.decision, 'matched');
+});
