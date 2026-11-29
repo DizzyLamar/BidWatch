@@ -143,7 +143,6 @@ test('assessment fails closed until restoration and separate approvals exist', (
   const result = assessPreflight(readyReport());
   assert.equal(result.schemaReady, true);
   assert.equal(result.dataChecksClear, true);
-  assert.equal(result.dataChecksClear, false);
   assert.equal(result.dataReady, false);
   assert.ok(result.blockers.includes('full_legacy_dry_run_required_before_backfill'));
   assert.equal(result.restoreRehearsalVerified, false);
@@ -163,6 +162,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   report.legacy.sourceRunOnlySourceCount = 1;
   const result = assessPreflight(report);
   assert.equal(result.schemaReady, false);
+  assert.equal(result.dataChecksClear, false);
   assert.equal(result.dataReady, false);
   assert.ok(result.blockers.includes('table_missing:procurement_sources'));
   assert.ok(result.blockers.includes('unexpected_anon_or_authenticated_grant:procurement_source_runs'));
@@ -176,6 +176,7 @@ test('assessment fails closed when the supplied tenant is not the active legacy 
   const report = readyReport();
   report.organisation.active = false;
   const result = assessPreflight(report);
+  assert.equal(result.dataChecksClear, false);
   assert.equal(result.dataReady, false);
   assert.ok(result.blockers.includes('legacy_organisation_missing_or_inactive'));
 });
