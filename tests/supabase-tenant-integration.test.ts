@@ -548,7 +548,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       params: {},
       query: {},
       req: { headers: { authorization: 'Bearer invalid-token' } } as Request,
-      res: {} as Response,
+      res: {} as ExpressResponse,
     } satisfies Context;
     const invalidAuth = await runtime.requireAuth()(invalidCtx);
     assert.equal((invalidAuth as { status?: number })?.status, 401);
