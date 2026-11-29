@@ -245,3 +245,12 @@ The discovery detail now contains an organisation workflow panel for canonicalis
 - The integration test tears down its append-only fixtures only inside a disposable loopback Supabase database; it temporarily disables the append-only trigger only for fixture cleanup after immutability assertions have run.
 
 These changes remain unmerged and un-deployed. Production migration, backfill, read/write cutover and Storage operations remain blocked pending a verified restorable backup, recovery rehearsal and explicit release approval.
+## 10. Phase 2C implementation boundaries
+
+The Phase 2C lifecycle implementation intentionally supports only authenticated, user-attributed tenant pursuit operations. Its audit table requires a non-null actor_user_id, and the lifecycle service derives that identity from verified authentication context. It does not emit automated/system-actor events; any future background lifecycle writer must first define a stable actor type and identifier and add an explicit schema/API contract for it.
+
+Phase 2C does not implement canonical opportunity merge or split operations. No pursuit reassignment is performed. If canonical merge/split support is introduced later, it must be a separately reviewed operation with an explicit per-tenant collision-resolution workflow that preserves state, owner, conversion references and complete audit history. It must not silently rewrite tenant decisions.
+
+Phase 2C does not implement tenant matching-profile create/update operations. Profile versioning and profile-change audit events therefore remain outside this delivery; a future profile-management feature must add an immutable actor-and-time record for profile edits independently of later reclassification events.
+
+The event table enforces tenant ownership relationally: (organisation_id, organisation_opportunity_id) references the matching (organisation_id, id) pair on organisation_opportunities. This prevents an event for one organisation from referencing another organisation's pursuit, including service-role writes.
