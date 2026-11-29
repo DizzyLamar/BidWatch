@@ -986,7 +986,7 @@ function AuthScreen({ onSignIn, notice }: { onSignIn: () => void; notice: string
         </div>
         <h1>{titles[mode]}</h1>
         <p>Track opportunities, deadlines, ownership, documents and submissions in one place.</p>
-        {mode === 'signin' && (
+        {(mode === 'signin' || mode === 'signup') && (
           <>
             <button className="primary wide" type="button" onClick={onSignIn}>Continue with Google</button>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '18px 0', color: '#89939b', fontSize: 11 }}>
@@ -1030,7 +1030,7 @@ function AuthScreen({ onSignIn, notice }: { onSignIn: () => void; notice: string
           ) : (
             <button type="button" className="link-button" onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>Back to sign in</button>
           )}
-          {mode === 'verify' && <button type="button" className="link-button" onClick={() => { setMode('verify'); setMessage(''); }}>Resend verification</button>}
+
         </div>
         {mode === 'signin' && notice && <div className="form-error">{notice}</div>}
         <small>By continuing, you agree to use BidWatch only for authorised procurement and business activities.</small>
