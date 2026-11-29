@@ -1609,3 +1609,21 @@ td small {
 @media (max-width: 620px) {
   .organisation-switcher select { max-width: 145px; }
 }
+
+
+/* Lightweight text actions used by authentication and onboarding screens. */
+.link-button {
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+  color: #315f80;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.link-button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
