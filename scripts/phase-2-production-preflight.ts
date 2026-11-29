@@ -290,10 +290,11 @@ export function assessPreflight(report: any) {
   const schemaReady = missingMigrations.length === 0 && missingTables.length === 0 &&
     rlsDisabledTables.length === 0 && publicGrants.length === 0 &&
     missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0;
-  const dataReady = dataBlockers.length === 0;
+  const dataChecksClear = dataBlockers.length === 0;
   return {
     schemaReady,
-    dataReady,
+    dataChecksClear,
+    dataReady: false,
     restoreRehearsalVerified: false,
     productionReady: false,
     blockers: [
@@ -305,6 +306,7 @@ export function assessPreflight(report: any) {
       ...missingIndexes.map(value => 'index_missing:' + value),
       ...missingConstraints.map(value => 'constraint_missing:' + value),
       ...dataBlockers,
+      'full_legacy_dry_run_required_before_backfill',
       'restore_rehearsal_not_verified',
       'separate_schema_migration_approval_required',
       'separate_backfill_approval_required',
