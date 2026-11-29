@@ -8,6 +8,29 @@ alter table public.organisations
   add column if not exists company_size text,
   add column if not exists website text;
 
+-- Subscription ownership is per organisation, never per user. This foundation
+-- records the initial free state without inventing prices, limits or billing.
+create table if not exists public.organisation_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  organisation_id uuid not null unique references public.organisations(id) on delete cascade,
+  plan_code text not null default 'free',
+  status text not null default 'active',
+  billing_provider text,
+  provider_customer_id text,
+  provider_subscription_id text,
+  current_period_start timestamptz not null default now(),
+  current_period_end timestamptz,
+  cancel_at_period_end boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint organisation_subscriptions_plan_nonempty check (length(btrim(plan_code)) > 0),
+  constraint organisation_subscriptions_status_check check (status in ('active', 'trialing', 'past_due', 'cancelled', 'suspended'))
+);
+
+alter table public.organisation_subscriptions enable row level security;
+revoke all on table public.organisation_subscriptions from public, anon, authenticated;
+grant select, insert, update, delete on table public.organisation_subscriptions to service_role;
+
 create or replace function public.create_bidwatch_organisation(
   p_user_id uuid,
   p_name text,
@@ -147,6 +170,12 @@ begin
     organisation_id, user_id, role_id, status, joined_at
   ) values (
     v_organisation_id, p_user_id, v_owner_role_id, 'active', now()
+  );
+
+  insert into public.organisation_subscriptions (
+    organisation_id, plan_code, status, current_period_start
+  ) values (
+    v_organisation_id, 'free', 'active', now()
   );
 
   insert into public.app_records (table_name, record, scope_type, organisation_id)
