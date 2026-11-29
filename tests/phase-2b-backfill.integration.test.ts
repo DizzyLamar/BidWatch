@@ -38,6 +38,8 @@ test('Phase 2B backfill is resumable, idempotent, tenant-scoped and preserves le
   const invalidSourceRunId = randomUUID();
   const changeId = randomUUID();
   const runId = randomUUID();
+  const changeOnlyRunId = randomUUID();
+  const tenderOnlyRunId = randomUUID();
   const rerunId = randomUUID();
   const conflictRunId = randomUUID();
   const timestamp = '2026-11-02T10:00:00.000Z';
@@ -116,6 +118,31 @@ test('Phase 2B backfill is resumable, idempotent, tenant-scoped and preserves le
     assert.equal(first.reconciliation.changeRowsAccountedFor, 1);
     assert.equal(first.reconciliation.quarantinesRemain, true);
     assert.equal(first.reconciliation.productionTouched, false);
+
+    // Selecting a history change alone must pull in its parent update so the
+    // complete history chain is reconciled rather than silently omitted.
+    const changeOnly = await runPhase2BBackfill(admin, {
+      runId: changeOnlyRunId, generatedAt: timestamp, recordIds: [changeId],
+    });
+    assert.deepEqual([...changeOnly.selection.effectiveRecordIds].sort(), [updateId, changeId].sort());
+    assert.deepEqual(changeOnly.selection.unresolvedRecordIds, []);
+    assert.equal(changeOnly.reconciliation.updateRowsAccountedFor, 1);
+    assert.equal(changeOnly.reconciliation.changeRowsAccountedFor, 1);
+    assert.equal(changeOnly.reconciliation.countsMatch, true);
+    assert.equal(changeOnly.reconciliation.selectionResolved, true);
+    assert.equal(changeOnly.reconciliation.localReconciliationClean, false);
+    assert.equal(changeOnly.ledger.findingsByCode.history_parent_unavailable, undefined);
+    assert.equal(changeOnly.ledger.findingsByCode.history_not_reconstructable, 1);
+
+    // A tender is a dependency of an imported update, not a migratable legacy
+    // record. Selecting it by itself must never produce a clean empty backfill.
+    const tenderOnly = await runPhase2BBackfill(admin, {
+      runId: tenderOnlyRunId, generatedAt: timestamp, recordIds: [tenderId],
+    });
+    assert.deepEqual(tenderOnly.selection.effectiveRecordIds, []);
+    assert.deepEqual(tenderOnly.selection.unresolvedRecordIds, [tenderId]);
+    assert.equal(tenderOnly.reconciliation.selectionResolved, false);
+    assert.equal(tenderOnly.reconciliation.localReconciliationClean, false);
 
     const invalidRunLedger = await admin.from('legacy_opportunity_backfill_records')
       .select('status,target_ids,findings').eq('legacy_collection', 'opportunity_source_runs')
@@ -220,7 +247,8 @@ test('Phase 2B backfill is resumable, idempotent, tenant-scoped and preserves le
     const ledgerCleanup = await admin.from('legacy_opportunity_backfill_records').delete().in('legacy_record_id',
       [updateId, importedUpdateId, dismissedUpdateId, invalidDateUpdateId, malformedUpdateId, sourceRunId, invalidSourceRunId, changeId]);
     assert.ifError(ledgerCleanup.error);
-    const runCleanup = await admin.from('legacy_opportunity_backfill_runs').delete().in('id', [runId, rerunId, conflictRunId]);
+    const runCleanup = await admin.from('legacy_opportunity_backfill_runs').delete()
+      .in('id', [runId, changeOnlyRunId, tenderOnlyRunId, rerunId, conflictRunId]);
     assert.ifError(runCleanup.error);
     const observationIds = [observationId, importedObservationId];
     await admin.from('canonical_opportunity_events').delete().in('observation_id', observationIds);
