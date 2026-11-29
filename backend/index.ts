@@ -304,6 +304,18 @@ function requestObject(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
+function lifecycleFailure(cause: unknown, fallback: string) {
+  const message = cause instanceof Error ? cause.message : '';
+  if (/not found in active organisation/i.test(message)) return error('Opportunity not found.', 404);
+  if (/does not belong|membership required|active organisation required|permission is required/i.test(message)) {
+    return error('The requested operation is not permitted for this organisation.', 403);
+  }
+  if (/required|valid|invalid|must be|characters|score|fit level|arrays|transition|terminal|dismissed|only be supplied/i.test(message)) {
+    return error(message, 400);
+  }
+  return error(fallback, 500);
+}
+
 
 async function storageStats(ctx: RouterContext) {
   if (!ctx.organisation) throw new Error('Organisation context is unavailable.');
@@ -491,8 +503,7 @@ export const handler = router({
       );
       return json({ pursuit }, 201);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not create tenant opportunity.';
-      return error(message, /required|valid|Invalid|must be|characters|score|fit level|arrays/i.test(message) ? 400 : 500);
+      return lifecycleFailure(cause, 'Could not create tenant opportunity.');
     }
   }],
   'PATCH /api/opportunities/:id/classification': [requireAuth(), requireOrganisation(), requirePermission('bids.edit'), async ctx => {
@@ -505,8 +516,7 @@ export const handler = router({
       );
       return json({ pursuit });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not update tenant opportunity classification.';
-      return error(message, /required|valid|Invalid|must be|characters|score|fit level|arrays/i.test(message) ? 400 : 500);
+      return lifecycleFailure(cause, 'Could not update tenant opportunity classification.');
     }
   }],
   'PATCH /api/opportunities/:id/state': [requireAuth(), requireOrganisation(), requirePermission('bids.edit'), async ctx => {
@@ -521,8 +531,7 @@ export const handler = router({
       );
       return json({ pursuit });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not transition tenant opportunity.';
-      return error(message, /required|valid|Invalid|must be|characters|transition|terminal|dismissed|converted|tender/i.test(message) ? 400 : 500);
+      return lifecycleFailure(cause, 'Could not transition tenant opportunity.');
     }
   }],
   'GET /api/opportunities/:id/events': [requireAuth(), requireOrganisation(), requirePermission('bids.view'), async ctx => {
@@ -530,8 +539,7 @@ export const handler = router({
       const events = await tenantLifecycle(ctx, 'bids.view').listEvents(ctx.params.id);
       return json({ events });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not retrieve tenant opportunity events.';
-      return error(message, /required|valid/i.test(message) ? 400 : 500);
+      return lifecycleFailure(cause, 'Could not retrieve tenant opportunity events.');
     }
   }],
   'GET /api/opportunities/sources': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => json({ sources: DISCOVERY_SOURCES })],
