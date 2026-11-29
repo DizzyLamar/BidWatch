@@ -72,7 +72,9 @@ function readyReport() {
     schema: {
       tables: tableNames.map(name => ({
         name, exists: true, rlsEnabled: true,
-        anonAccess: false, authenticatedAccess: false, serviceRoleSelect: true,
+        anonAccess: false, authenticatedAccess: false,
+        anonColumnAccess: false, authenticatedColumnAccess: false,
+        serviceRoleSelect: true,
       })),
       missingIndexes: [] as string[],
       missingConstraints: [] as string[],
