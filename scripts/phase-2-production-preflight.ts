@@ -199,12 +199,12 @@ SELECT jsonb_build_object(
       'importedTenderScopeMismatch', (
         SELECT count(*) FROM imported i
         JOIN public.app_records t ON t.id = i.tender_id AND t.table_name = 'tenders'
-        WHERE t.scope_type <> 'organisation' OR t.organisation_id IS DISTINCT FROM ${org}
+        WHERE t.scope_type IS DISTINCT FROM 'organisation' OR t.organisation_id IS DISTINCT FROM ${org}
       ),
       'importedTenderInvalidShape', (
         SELECT count(*) FROM imported i
         JOIN public.app_records t ON t.id = i.tender_id AND t.table_name = 'tenders'
-        WHERE jsonb_typeof(t.record) <> 'object' OR nullif(btrim(t.record ->> 'title'), '') IS NULL
+        WHERE jsonb_typeof(t.record) IS DISTINCT FROM 'object' OR nullif(btrim(t.record ->> 'title'), '') IS NULL
       ),
       'sourceRunOnlySourceCount', (
         SELECT count(*) FROM (
