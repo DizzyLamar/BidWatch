@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import express from 'express';
 import type { Request, Response } from 'express';
@@ -9,6 +10,7 @@ import type { DatabaseScope } from '../backend/scoped-records';
 const supabaseUrl = process.env.SUPABASE_URL;
 const anonKey = process.env.SUPABASE_ANON_KEY;
 const serviceKey = process.env.SUPABASE_SECRET_KEY;
+const databaseUrl = process.env.DB_URL || process.env.SUPABASE_DB_URL;
 
 type Context = {
   body: unknown;
@@ -72,6 +74,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
   const membershipIds: string[] = [];
   const profileIds: string[] = [];
   const recordIds: string[] = [];
+  const lifecyclePursuitIds: string[] = [];
   let httpServer: ReturnType<ReturnType<typeof express>['listen']> | null = null;
   let apiBaseUrl = '';
   const tokens = new Map<string, string>();
@@ -291,6 +294,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.equal(createA.status, 201, await createA.text());
       const createdA = await createA.json() as { pursuit: { id: string; state: string } };
       assert.ok(createdA.pursuit.id);
+      lifecyclePursuitIds.push(createdA.pursuit.id);
       assert.equal(createdA.pursuit.state, 'new');
 
       const createB = await apiRequest(userB, orgB, `/api/opportunities/${canonical.data.id}/pursuit`, {
@@ -301,6 +305,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.equal(createB.status, 201, await createB.text());
       const createdB = await createB.json() as { pursuit: { id: string; state: string } };
       assert.notEqual(createdA.pursuit.id, createdB.pursuit.id);
+      lifecyclePursuitIds.push(createdB.pursuit.id);
 
       const crossTenantUpdate = await apiRequest(userB, orgB, `/api/opportunities/${createdA.pursuit.id}/state`, {
         method: 'PATCH', body: JSON.stringify({ state: 'watching' }),
@@ -929,6 +934,23 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         const { data: objects } = await admin.storage.from('bidwatch').list(folder, { limit: 100 });
         if (objects?.length) await admin.storage.from('bidwatch').remove(objects.map(object => `${folder}/${object.name}`));
       }
+    }
+    if (lifecyclePursuitIds.length) {
+      assert.ok(databaseUrl, 'DB_URL is required to clean up append-only lifecycle fixtures in the disposable local database.');
+      const localHost = new URL(databaseUrl!).hostname;
+      assert.ok(['127.0.0.1', 'localhost', '::1'].includes(localHost), 'Refusing lifecycle fixture cleanup against a remote database.');
+      const ids = lifecyclePursuitIds.map(id => {
+        assert.match(id, /^[0-9a-f-]{36}$/i);
+        return `'${id}'`;
+      }).join(',');
+      execFileSync('psql', [databaseUrl!, '-v', 'ON_ERROR_STOP=1', '-c', `
+        begin;
+        alter table public.organisation_opportunity_events disable trigger organisation_opportunity_events_append_only;
+        delete from public.organisation_opportunity_events where organisation_opportunity_id in (${ids});
+        alter table public.organisation_opportunity_events enable trigger organisation_opportunity_events_append_only;
+        delete from public.organisation_opportunities where id in (${ids});
+        commit;
+      `], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     }
     for (const organisationId of organisationIds) {
       // Remove every tenant-owned test record, including activity rows created
