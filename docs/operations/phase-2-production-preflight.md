@@ -5,9 +5,9 @@ This command is a **read-only inspection**, not a migration or backfill runner. 
 ## What it checks
 
 - Exact production project allowlist and database endpoint identity.
-- Checked-out Git SHA against an operator-supplied release SHA.
+- Checked-out Git SHA against an operator-supplied release SHA, after refusing tracked or untracked working-tree changes.
 - The expected legacy workspace UUID, slug, and active status.
-- Phase 2 migration versions, required tables, RLS state, browser-role grants, service-role read access, required indexes, and key constraints.
+- Phase 2 migration versions, required tables, RLS state, table-level and column-level browser-role grants, service-role read access, required indexes, and key constraints.
 - Aggregate legacy collection counts and shape checks.
 - Imported-tender reference validity and scope, source-run-only source count, and legacy scope invariants.
 - Active backfill run count and aggregate ledger counts, when the Phase 2 checkpoint tables exist.
@@ -29,7 +29,7 @@ From the repository root, check out the exact release commit first:
 git rev-parse HEAD
 ```
 
-Then set the following values in the current shell. Do not use shell tracing (`set -x`) and do not commit a connection string or password.
+Then verify the checkout is clean before setting the following values in the current shell. The command refuses to connect if tracked files are modified or untracked files are present. Do not use shell tracing (`set -x`) and do not commit a connection string or password.
 
 ```bash
 export PHASE2_PREFLIGHT_CONFIRM=READ_ONLY_PRODUCTION_PREFLIGHT
