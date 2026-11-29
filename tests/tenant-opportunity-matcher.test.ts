@@ -233,6 +233,41 @@ test('short excluded terms match complete tokens but not substrings', () => {
   assert.equal(unrelated.decision, 'matched');
 });
 
+test('capability and exclusion phrases cannot span separate evidence fields', () => {
+  const baseWithoutCategory: BaseOpportunityClassification = {
+    relevanceScore: 70,
+    categories: [],
+    matchedTerms: [],
+    fitLevel: 'peripheral',
+    reason: 'No baseline category.',
+  };
+  const splitEvidence = {
+    title: 'AI',
+    description: 'services for public institutions',
+  };
+  const falsePositiveMatch = matchOpportunityToOrganisation(
+    splitEvidence,
+    baseWithoutCategory,
+    profile({ capabilityTerms: ['AI services'] }),
+  );
+  assert.equal(falsePositiveMatch.decision, 'insufficient_evidence');
+
+  const falsePositiveExclusion = matchOpportunityToOrganisation(
+    splitEvidence,
+    baseWithoutCategory,
+    profile({ excludedTerms: ['AI services'] }),
+  );
+  assert.equal(falsePositiveExclusion.decision, 'matched');
+
+  const sameFieldMatch = matchOpportunityToOrganisation(
+    { title: 'AI services for public institutions' },
+    baseWithoutCategory,
+    profile({ capabilityTerms: ['AI services'] }),
+  );
+  assert.equal(sameFieldMatch.decision, 'matched');
+  assert.deepEqual(sameFieldMatch.preferenceSignals, ['capability_term']);
+});
+
 test('buyer and geography preferences use phrase boundaries rather than arbitrary substrings', () => {
   const result = matchOpportunityToOrganisation({
     title: 'Cybersecurity assessment',
