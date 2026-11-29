@@ -305,6 +305,17 @@ function requestObject(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
+async function resolveLegacyCanonicalOpportunity(legacyId: string) {
+  const legacy = await getById<Record<string, unknown>>('opportunity_updates', legacyId);
+  if (!legacy || typeof legacy.sourceId !== 'string' || !legacy.sourceId.trim()) return null;
+  if (!supabaseAdmin) throw new Error('Supabase is not configured.');
+  const canonicalKey = `legacy:${legacy.sourceId.trim()}:${legacy.id}`;
+  const { data, error: lookupError } = await supabaseAdmin
+    .from('canonical_opportunities').select('id').eq('canonical_key', canonicalKey).maybeSingle();
+  if (lookupError) throw new Error(lookupError.message);
+  return data?.id ? { legacy, canonicalOpportunityId: data.id } : null;
+}
+
 function lifecycleFailure(cause: unknown, fallback: string) {
   const message = cause instanceof Error ? cause.message : '';
   if (/not found in active organisation/i.test(message)) return error('Opportunity not found.', 404);
@@ -541,6 +552,32 @@ export const handler = router({
       return json({ events });
     } catch (cause) {
       return lifecycleFailure(cause, 'Could not retrieve tenant opportunity events.');
+    }
+  }],
+  'GET /api/opportunities/:id/lifecycle': [requireAuth(), requireOrganisation(), requirePermission('bids.view'), async ctx => {
+    const resolved = await resolveLegacyCanonicalOpportunity(ctx.params.id);
+    if (!resolved) return json({ canonicalOpportunityId: null, pursuit: null, canonicalizationAvailable: false });
+    const pursuit = await procurementReadRepository.getOrganisationOpportunityByCanonicalId(resolved.canonicalOpportunityId);
+    return json({ canonicalOpportunityId: resolved.canonicalOpportunityId, pursuit, canonicalizationAvailable: true });
+  }],
+  'POST /api/opportunities/legacy/:id/pursuit': [requireAuth(), requireOrganisation(), requirePermission('bids.create'), async ctx => {
+    const resolved = await resolveLegacyCanonicalOpportunity(ctx.params.id);
+    if (!resolved) return error('This discovery has not yet been assigned a canonical procurement identity.', 409);
+    const legacy = resolved.legacy;
+    const classification: TenantOpportunityClassification = {
+      fit_level: ['direct', 'partner', 'peripheral'].includes(String(legacy.fitLevel))
+        ? legacy.fitLevel as 'direct' | 'partner' | 'peripheral' : null,
+      relevance_score: Number.isFinite(Number(legacy.relevanceScore)) ? Number(legacy.relevanceScore) : null,
+      classification_version: typeof legacy.classifierVersion === 'string' ? legacy.classifierVersion : null,
+      matched_categories: Array.isArray(legacy.categories) ? legacy.categories.filter((x): x is string => typeof x === 'string').slice(0, 100) : [],
+      matched_terms: Array.isArray(legacy.matchedTerms) ? legacy.matchedTerms.filter((x): x is string => typeof x === 'string').slice(0, 100) : [],
+      classification_reason: typeof legacy.classificationReason === 'string' ? legacy.classificationReason : null,
+    };
+    try {
+      const pursuit = await tenantLifecycle(ctx, 'bids.create').create(resolved.canonicalOpportunityId, classification);
+      return json({ canonicalOpportunityId: resolved.canonicalOpportunityId, pursuit }, 201);
+    } catch (cause) {
+      return lifecycleFailure(cause, 'Could not create tenant opportunity pursuit.');
     }
   }],
   'GET /api/opportunities/pursuits': [requireAuth(), requireOrganisation(), requirePermission('bids.view'), async ctx => {
