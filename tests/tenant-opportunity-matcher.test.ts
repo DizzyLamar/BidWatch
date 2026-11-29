@@ -57,6 +57,21 @@ test('explicit excluded category takes precedence over positive capability match
   assert.equal(result.fitLevel, null);
 });
 
+test('raw evidence category is excluded even when baseline categories are empty', () => {
+  const result = matchOpportunityToOrganisation({
+    title: 'General procurement notice',
+    category: 'Cybersecurity',
+  }, {
+    relevanceScore: 90,
+    categories: [],
+    matchedTerms: [],
+    fitLevel: 'direct',
+    reason: 'Baseline category unavailable',
+  }, profile({ excludedCategories: ['Cybersecurity'] }));
+  assert.equal(result.decision, 'excluded');
+  assert.deepEqual(result.reasonCodes, ['excluded_category']);
+});
+
 test('explicit excluded terms and buyers prevent a match', () => {
   const termResult = matchOpportunityToOrganisation(evidence, base, profile({
     capabilityTerms: ['firewall'],
@@ -89,6 +104,40 @@ test('unknown buyer or geography does not become an implicit exclusion', () => {
     geographies: ['Northern Region'],
   }));
   assert.equal(result.decision, 'matched');
+  assert.deepEqual(result.preferenceSignals, ['capability_category']);
+});
+
+test('partner-only category detection is case-insensitive even when baseline fit says direct', () => {
+  const result = matchOpportunityToOrganisation({
+    title: 'Supply of laptops and ICT equipment',
+    category: 'ICT Hardware',
+  }, {
+    relevanceScore: 45,
+    categories: ['ict hardware'],
+    matchedTerms: ['laptops'],
+    fitLevel: 'direct',
+    reason: 'Baseline classifier did not identify partner delivery.',
+  }, profile({
+    capabilityCategories: ['ICT Hardware'],
+    partnerInterest: false,
+  }));
+  assert.equal(result.decision, 'excluded');
+  assert.deepEqual(result.reasonCodes, ['partner_opportunities_disabled']);
+});
+
+test('raw evidence category participates in positive matching when baseline categories are empty', () => {
+  const result = matchOpportunityToOrganisation({
+    title: 'General procurement notice',
+    category: 'Cybersecurity',
+  }, {
+    relevanceScore: 75,
+    categories: [],
+    matchedTerms: [],
+    fitLevel: 'peripheral',
+    reason: 'Baseline classifier omitted category.',
+  }, profile({ capabilityCategories: ['Cybersecurity'] }));
+  assert.equal(result.decision, 'matched');
+  assert.deepEqual(result.matchedCategories, ['cybersecurity']);
   assert.deepEqual(result.preferenceSignals, ['capability_category']);
 });
 
