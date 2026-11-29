@@ -3,8 +3,9 @@ name: BidWatch CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [main]
+    branches: [main, 'phase-2c/**']
 
 concurrency:
   group: bidwatch-ci-${{ github.event.pull_request.number || github.ref }}
