@@ -87,10 +87,12 @@ export function matchOpportunityToOrganisation(
   ])];
   // Bound each untrusted evidence field before concatenation, not only after
   // joining, so a single oversized source field cannot force a huge allocation.
-  const searchable = normalize([
+  // Match each bounded evidence field independently so a phrase cannot be
+  // fabricated by concatenating the end of one field with the start of another.
+  const searchableFields = [
     evidence.title, evidence.description, evidence.buyerName,
     evidence.geography, evidence.category,
-  ].map(value => String(value ?? '').slice(0, 20000)).filter(Boolean).join(' '));
+  ].map(value => normalize(String(value ?? '').slice(0, 20000))).filter(Boolean);
   const buyer = normalize(evidence.buyerName);
 
   const excludedCategories = boundedList(profile.excludedCategories);
@@ -100,7 +102,7 @@ export function matchOpportunityToOrganisation(
     ...categories.filter(category => excludedCategories.includes(normalize(category))),
     ...(categoryText && excludedCategories.includes(categoryText) ? [categoryText] : []),
   ])];
-  const termExclusions = excludedTerms.filter(term => containsTerm(searchable, term));
+  const termExclusions = excludedTerms.filter(term => searchableFields.some(field => containsTerm(field, term)));
   const buyerExclusions = excludedBuyers.filter(name => buyer && containsTerm(buyer, name));
 
   const baseResult = {
@@ -132,7 +134,7 @@ export function matchOpportunityToOrganisation(
   const configuredCategories = boundedList(profile.capabilityCategories);
   const configuredTerms = boundedList(profile.capabilityTerms);
   const categoryMatches = evidenceCategories.filter(category => configuredCategories.includes(normalize(category)));
-  const termMatches = configuredTerms.filter(term => containsTerm(searchable, term));
+  const termMatches = configuredTerms.filter(term => searchableFields.some(field => containsTerm(field, term)));
   const hasPositivePreferences = configuredCategories.length > 0 || configuredTerms.length > 0;
   const positiveMatch = !hasPositivePreferences || categoryMatches.length > 0 || termMatches.length > 0;
 
