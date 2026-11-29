@@ -287,6 +287,25 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.ifError(canonical.error);
       assert.ok(canonical.data?.id);
       lifecycleCanonicalIds.push(canonical.data.id);
+      const legacyOpportunityId = randomUUID();
+      const legacyRecord = await admin.from('app_records').insert({
+        id: legacyOpportunityId,
+        table_name: 'opportunity_updates',
+        record: {
+          sourceId: 'integration-test',
+          title: 'API lifecycle integration opportunity',
+          categories: ['Cybersecurity'],
+          matchedTerms: ['penetration testing'],
+          fitLevel: 'direct',
+          relevanceScore: 82,
+          classifierVersion: 'rules-v2',
+          classificationReason: 'Integration fixture',
+        },
+        scope_type: 'organisation',
+        organisation_id: orgA,
+      });
+      assert.ifError(legacyRecord.error);
+      recordIds.push(legacyOpportunityId);
 
       const createA = await apiRequest(userA, orgA, `/api/opportunities/${canonical.data.id}/pursuit`, {
         method: 'POST', body: JSON.stringify({
@@ -298,6 +317,19 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.ok(createdA.pursuit.id);
       lifecyclePursuitIds.push(createdA.pursuit.id);
       assert.equal(createdA.pursuit.state, 'new');
+
+      const lifecycleMapping = await apiRequest(userA, orgA, `/api/opportunities/${legacyOpportunityId}/lifecycle`);
+      assert.equal(lifecycleMapping.status, 200, await lifecycleMapping.text());
+      const mappingBody = await lifecycleMapping.json() as { canonicalOpportunityId: string; pursuit: { id: string } };
+      assert.equal(mappingBody.canonicalOpportunityId, canonical.data.id);
+      assert.equal(mappingBody.pursuit.id, createdA.pursuit.id);
+
+      const idempotentCreate = await apiRequest(userA, orgA, `/api/opportunities/legacy/${legacyOpportunityId}/pursuit`, {
+        method: 'POST', body: JSON.stringify({}),
+      });
+      assert.equal(idempotentCreate.status, 201, await idempotentCreate.text());
+      const idempotentBody = await idempotentCreate.json() as { pursuit: { id: string } };
+      assert.equal(idempotentBody.pursuit.id, createdA.pursuit.id);
 
       const createB = await apiRequest(userB, orgB, `/api/opportunities/${canonical.data.id}/pursuit`, {
         method: 'POST', body: JSON.stringify({
