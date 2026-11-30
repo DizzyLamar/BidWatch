@@ -314,7 +314,7 @@ export function deduplicateSourceNotices(notices: Opportunity[]): Opportunity[] 
   for (const item of notices) {
     unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
   }
-  return unique;
+  return Array.from(unique.values());
 }
 
 function sourceResult(source: typeof OPPORTUNITY_SOURCES[number], started: number, rawCount: number, parsedCount: number, notices: Opportunity[], failedCount: number, message: string, status: 'ok' | 'error' = 'ok', accessMethod: 'public-page' | 'public-ocds-api' = 'public-page'): OpportunitySourceResult {
@@ -484,7 +484,7 @@ async function scanCareersMalawiPage(
       started,
       links.length,
       parsed || links.length,
-      Array.from(unique.values()),
+      unique,
       failed,
       'Careers Malawi ' +
         (source.id === 'careersmw-consultancies' ? 'consultancies' : 'tenders') +
@@ -535,7 +535,7 @@ async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promi
       started,
       raw.length,
       raw.length,
-      Array.from(unique.values()),
+      unique,
       0,
       raw.length
         ? 'Fetched and parsed ' + raw.length + ' public records; ' + unique.size + ' matched the technology classifier.'
@@ -606,7 +606,7 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
     );
     const unique = deduplicateSourceNotices(notices);
     return sourceResult(
-      source, started, items.length, parsedDetails.length, Array.from(unique.values()), failedDetails,
+      source, started, items.length, parsedDetails.length, unique, failedDetails,
       'MANePS OCDS API returned ' + items.length + ' index records; parsed ' + parsedDetails.length +
       ' detail records; ' + unique.size + ' matched the technology classifier.',
       'ok', 'public-ocds-api'
