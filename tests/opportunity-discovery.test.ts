@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyTender, deduplicateSourceNotices, filterOpportunitySourceResultsForIndustry, filterOpportunityUpdatesForIndustry, mapWithConcurrency, opportunityGroupingKey, type Opportunity, type OpportunitySourceResult, type OpportunityUpdate } from '../backend/opportunity-discovery';
+import { classifyTender, deduplicateSourceNotices, filterOpportunitySourceResultsForIndustry, filterOpportunityUpdatesForIndustry, mapWithConcurrency, normalizeOpportunityReadLimit, opportunityGroupingKey, type Opportunity, type OpportunitySourceResult, type OpportunityUpdate } from '../backend/opportunity-discovery';
 
 function opportunity(overrides: Partial<OpportunityUpdate> = {}): OpportunityUpdate {
   return {
@@ -217,4 +217,13 @@ test('scan results apply the same industry filter without changing source extrac
   assert.equal(filtered.fetchedCount, 10);
   assert.equal(filtered.parsedCount, 10);
   assert.equal(filtered.relevantCount, 1);
+});
+
+test('opportunity list read limit honours small requests and caps the repository ceiling', () => {
+  assert.equal(normalizeOpportunityReadLimit(120), 120);
+  assert.equal(normalizeOpportunityReadLimit(5000), 5000);
+  assert.equal(normalizeOpportunityReadLimit(9000), 5000);
+  assert.equal(normalizeOpportunityReadLimit(0), 1);
+  assert.equal(normalizeOpportunityReadLimit(-20), 1);
+  assert.equal(normalizeOpportunityReadLimit(Number.NaN), 5000);
 });
