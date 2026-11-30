@@ -577,6 +577,25 @@ function extractOcdsCandidates(payload: unknown): Array<Record<string, unknown>>
   walk(payload); return candidates;
 }
 
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (!items.length) return [];
+  const workerCount = Math.min(items.length, Math.max(1, Math.floor(concurrency) || 1));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index], index);
+    }
+  }));
+  return results;
+}
+
 async function scanManeps(): Promise<OpportunitySourceResult> {
   const source = OPPORTUNITY_SOURCES.find(item => item.id === 'maneps')!;
   const started = Date.now();
@@ -584,7 +603,11 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
   try {
     const index = await fetchJson(apiBase + '/get-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ skip: 0, take: 250 }) });
     const items: Array<Record<string, unknown>> = Array.isArray(index?.items) ? index.items as Array<Record<string, unknown>> : [];
-    const detailResults = await Promise.all(items.slice(0, 120).map(async item => {
+    // Bound concurrent requests: the old Promise.all fan-out could open
+    // 120 primary requests (and up to 120 fallback requests) simultaneously.
+    // Keep per-record failures isolated so one unavailable OCID never aborts
+    // the rest of the MANePS batch.
+    const detailResults = await mapWithConcurrency(items.slice(0, 120), 10, async item => {
       const ocid = text(item?.ocid);
       if (!ocid) return { payload: null, failed: true };
       try {
@@ -596,7 +619,7 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
           return { payload: null, failed: true };
         }
       }
-    }));
+    });
     const parsedDetails = detailResults.filter(item => item.payload !== null);
     const failedDetails = detailResults.filter(item => item.failed).length;
     const notices = parsedDetails.flatMap(item =>
