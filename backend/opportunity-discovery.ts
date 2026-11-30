@@ -160,7 +160,7 @@ function normalizeCandidate(candidate: Record<string, unknown>, sourceId: string
     matchedTerms: classification.matchedTerms, matchedSections: classification.matchedSections,
     categories: classification.categories, relevanceScore: classification.relevanceScore,
     relevanceLevel: classification.relevanceLevel, fitLevel: classification.fitLevel,
-    classificationReason: classification.reason, classifierVersion: 'rules-v2',
+    classificationReason: classification.reason, classifierVersion: 'rules-v3',
     rawText: normalizedRaw, contentHash: hashContent(normalizedRaw || [title, description, reference].join('|')),
     externalId: externalId || reference || title,
   };
@@ -727,7 +727,7 @@ export async function persistOpportunityUpdates(
       seenKeys.add(key);
       const current = byKey.get(key);
       if (current) {
-        const fields = ['title','organisation','reference','deadline','description','noticeType','url','relevanceScore','relevanceLevel','fitLevel','classificationReason','contentHash','categories','matchedTerms'];
+        const fields = ['title','organisation','reference','deadline','description','noticeType','url','relevanceScore','relevanceLevel','fitLevel','classificationReason','classifierVersion','contentHash','categories','matchedTerms','matchedSections'];
         const changedFields = fields.filter(field => JSON.stringify((current as any)[field] ?? null) !== JSON.stringify((opportunity as any)[field] ?? null));
         if (changedFields.length) {
           await db.add('opportunity_changes', [{
