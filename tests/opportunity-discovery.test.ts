@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyTender, deduplicateSourceNotices, extractNextPageUrl, filterOpportunitySourceResultsForIndustry, filterOpportunityUpdatesForIndustry, mapWithConcurrency, normalizeOpportunityReadLimit, opportunityGroupingKey, type Opportunity, type OpportunitySourceResult, type OpportunityUpdate } from '../backend/opportunity-discovery';
+import { canMarkSourceRecordsMissing, classifyTender, deduplicateSourceNotices, extractNextPageUrl, filterOpportunitySourceResultsForIndustry, filterOpportunityUpdatesForIndustry, mapWithConcurrency, normalizeOpportunityReadLimit, opportunityGroupingKey, type Opportunity, type OpportunitySourceResult, type OpportunityUpdate } from '../backend/opportunity-discovery';
 
 function opportunity(overrides: Partial<OpportunityUpdate> = {}): OpportunityUpdate {
   return {
@@ -217,6 +217,12 @@ test('scan results apply the same industry filter without changing source extrac
   assert.equal(filtered.fetchedCount, 10);
   assert.equal(filtered.parsedCount, 10);
   assert.equal(filtered.relevantCount, 1);
+});
+
+test('incomplete MANePS snapshots never mark previously discovered records as missing', () => {
+  assert.equal(canMarkSourceRecordsMissing({ status: 'ok' }), true);
+  assert.equal(canMarkSourceRecordsMissing({ status: 'ok', snapshotComplete: false }), false);
+  assert.equal(canMarkSourceRecordsMissing({ status: 'error', snapshotComplete: true }), false);
 });
 
 test('opportunity list read limit honours small requests and caps the repository ceiling', () => {
