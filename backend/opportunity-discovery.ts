@@ -843,9 +843,10 @@ export function filterOpportunitySourceResultsForIndustry(
 
 export async function listOpportunityUpdates(limit = 5000, industry?: string | null) {
   // The scoped record repository supports up to 5,000 records per read.
-  // Keep the discovery feed aligned with that ceiling instead of silently
-  // truncating it to the first 60 records at the API boundary.
-  const result = await db.list<OpportunityUpdate>('opportunity_updates', { limit: 5000 });
+  // Honour smaller callers (for example, the post-scan deadline verification
+  // pass) while allowing the feed endpoint to request the full supported page.
+  const safeLimit = Number.isFinite(limit) ? Math.min(5000, Math.max(1, Math.floor(limit))) : 5000;
+  const result = await db.list<OpportunityUpdate>('opportunity_updates', { limit: safeLimit });
   const current = result.items.filter(item => item.state !== 'dismissed');
 
   // Discovery is persisted per source so provenance is never lost. The UI, however,
