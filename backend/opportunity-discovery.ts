@@ -304,7 +304,7 @@ export function extractNextPageUrl(html: string, baseUrl: string): string {
   return '';
 }
 
-const MAX_PUBLIC_LISTING_PAGES = 5;
+const MAX_PUBLIC_LISTING_PAGES = 3;
 
 async function fetchPublicListingPages(startUrl: string) {
   const pages: Array<{ url: string; html: string }> = [];
@@ -545,6 +545,7 @@ async function scanCareersMalawiPage(
         ' unique notice links across ' + listing.pages.length + ' page(s)' +
         (listing.hasMore ? ' (stopped at the ' + MAX_PUBLIC_LISTING_PAGES + '-page safety cap)' : '') +
         '; WordPress API parsed ' + parsed +
+        (listing.failedCount ? '; ' + listing.failedCount + ' listing page request(s) failed' : '') +
         '; ' + unique.length +
         ' matched the technology classifier.',
     );
@@ -599,6 +600,7 @@ async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promi
       raw.length
         ? 'Fetched and parsed ' + raw.length + ' public records across ' + listing.pages.length + ' page(s)' +
           (listing.hasMore ? ' (stopped at the ' + MAX_PUBLIC_LISTING_PAGES + '-page safety cap)' : '') +
+          (listing.failedCount ? '; ' + listing.failedCount + ' listing page request(s) failed' : '') +
           '; ' + unique.length + ' matched the technology classifier.'
         : 'Source responded successfully across ' + listing.pages.length + ' page(s) but exposed no procurement records to the deterministic extractor.',
     );
