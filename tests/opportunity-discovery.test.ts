@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deduplicateSourceNotices, filterOpportunitySourceResultsForIndustry, filterOpportunityUpdatesForIndustry, mapWithConcurrency, opportunityGroupingKey, type Opportunity, type OpportunitySourceResult, type OpportunityUpdate } from '../backend/opportunity-discovery';
+import { classifyTender, deduplicateSourceNotices, filterOpportunitySourceResultsForIndustry, filterOpportunityUpdatesForIndustry, mapWithConcurrency, opportunityGroupingKey, type Opportunity, type OpportunitySourceResult, type OpportunityUpdate } from '../backend/opportunity-discovery';
 
 function opportunity(overrides: Partial<OpportunityUpdate> = {}): OpportunityUpdate {
   return {
@@ -130,9 +130,67 @@ test('general procurement and legacy organisations retain the broad feed', () =>
   assert.equal(filterOpportunityUpdatesForIndustry(updates, 'legacy custom value'), updates);
 });
 
-test('industries without a supported ICT category mapping do not receive unrelated ICT notices', () => {
-  const updates = [opportunity({ categories: ['Cybersecurity'] })];
-  assert.deepEqual(filterOpportunityUpdatesForIndustry(updates, 'Construction and engineering'), []);
+test('construction organisations receive construction opportunities rather than unrelated ICT notices', () => {
+  const updates = [
+    opportunity({ id: 'cyber', categories: ['Cybersecurity'] }),
+    opportunity({ id: 'works', categories: ['Construction & Engineering'] }),
+  ];
+  assert.deepEqual(
+    filterOpportunityUpdatesForIndustry(updates, 'Construction and engineering').map(item => item.id),
+    ['works'],
+  );
+});
+
+test('manufacturing, healthcare and education industry filters map to their own capability categories', () => {
+  const updates = [
+    opportunity({ id: 'manufacturing', categories: ['Manufacturing & Industrial'] }),
+    opportunity({ id: 'healthcare', categories: ['Healthcare & Medical'] }),
+    opportunity({ id: 'education', categories: ['Education & Training'] }),
+    opportunity({ id: 'cyber', categories: ['Cybersecurity'] }),
+  ];
+  assert.deepEqual(filterOpportunityUpdatesForIndustry(updates, 'Manufacturing').map(item => item.id), ['manufacturing']);
+  assert.deepEqual(filterOpportunityUpdatesForIndustry(updates, 'Healthcare').map(item => item.id), ['healthcare']);
+  assert.deepEqual(filterOpportunityUpdatesForIndustry(updates, 'Education').map(item => item.id), ['education']);
+});
+
+test('classification distinguishes physical security equipment from cybersecurity', () => {
+  const physical = classifyTender({
+    title: 'Supply and installation of CCTV and biometric access control system',
+    description: 'Supply, installation, configuration and commissioning of CCTV cameras and access control equipment.',
+  });
+  assert.ok(physical.categories.includes('Physical Security & Access Control'));
+  assert.equal(physical.categories.includes('Cybersecurity'), false);
+
+  const cyber = classifyTender({
+    title: 'Supply and implementation of network firewall and security monitoring solution',
+    description: 'Network security, SIEM monitoring and incident response capability.',
+  });
+  assert.ok(cyber.categories.includes('Cybersecurity'));
+});
+
+test('classifier identifies construction, manufacturing, healthcare and education procurement', () => {
+  const cases = [
+    {
+      fields: { title: 'Construction of bridges and culverts', description: 'Civil engineering and road construction works.' },
+      category: 'Construction & Engineering' as const,
+    },
+    {
+      fields: { title: 'Supply of industrial milling plant', description: 'Food processing equipment and production line machinery.' },
+      category: 'Manufacturing & Industrial' as const,
+    },
+    {
+      fields: { title: 'Supply and delivery of medical supplies', description: 'Hospital and clinical medical consumables.' },
+      category: 'Healthcare & Medical' as const,
+    },
+    {
+      fields: { title: 'Supply of textbooks and teaching materials', description: 'Educational materials and classroom learning resources.' },
+      category: 'Education & Training' as const,
+    },
+  ];
+  for (const item of cases) {
+    const classification = classifyTender(item.fields);
+    assert.ok(classification.categories.includes(item.category), item.category + ' was not classified');
+  }
 });
 
 test('scan results apply the same industry filter without changing source extraction counts', () => {
