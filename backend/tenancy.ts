@@ -182,7 +182,7 @@ export function createRequireOrganisationMiddleware(
     if (!membership) return error('You are not an active member of this organisation.', 403);
 
     const [{ data: organisation, error: organisationError }, { data: role, error: roleError }, { data: platformAdmin, error: adminError }] = await Promise.all([
-      db.from('organisations').select('id,name,slug,status').eq('id', organisationId).maybeSingle(),
+      db.from('organisations').select('id,name,slug,status,industry').eq('id', organisationId).maybeSingle(),
       db.from('organisation_roles').select('id,key,name,permissions').eq('id', membership.role_id).eq('organisation_id', organisationId).maybeSingle(),
       db.from('platform_admins').select('user_id').eq('user_id', ctx.user.userId).maybeSingle(),
     ]);
@@ -203,6 +203,7 @@ export function createRequireOrganisationMiddleware(
       id: organisation.id,
       slug: organisation.slug,
       name: organisation.name,
+      industry: typeof organisation.industry === 'string' ? organisation.industry : null,
       membershipId: membership.id,
       roleId: role.id,
       roleKey: role.key,
