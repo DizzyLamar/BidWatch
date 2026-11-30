@@ -241,4 +241,8 @@ test('publisher next-page links are followed only when explicitly identified', (
     extractNextPageUrl('<a href="/notice/next-quarter">Next quarter procurement plan</a>', 'https://example.mw/tenders'),
     '',
   );
+  assert.equal(
+    extractNextPageUrl('<a rel="next" href="https://untrusted.example/page/2">Next</a>', 'https://example.mw/tenders'),
+    '',
+  );
 });
