@@ -388,7 +388,7 @@ async function scanCareersMalawiPage(
     for (const page of listing.pages) {
       for (const link of linkCandidates(page.html, page.url)
         .filter(link => link.url.startsWith('https://careersmw.com/'))
-        .filter(link => !/\\/page\\/\\d+\\/?$|\\/category\\/|\\/tag\\//i.test(link.url))) {
+        .filter(link => !/\/page\/\d+\/?$|\/category\/|\/tag\//i.test(link.url))) {
         linksByUrl.set(link.url, link);
       }
     }
@@ -396,7 +396,7 @@ async function scanCareersMalawiPage(
 
     const postIds = Array.from(new Set(
       links
-        .map(link => link.url.match(/\\/(\\d+)(?:-\\d+)?\\/?$/)?.[1] || '')
+        .map(link => link.url.match(/\/(\d+)(?:-\d+)?\/?$/)?.[1] || '')
         .filter(Boolean),
     ));
     const listingLinkByTitle = new Map(
