@@ -287,17 +287,17 @@ function linkCandidates(html: string, baseUrl: string) {
 }
 
 export function extractNextPageUrl(html: string, baseUrl: string): string {
-  for (const match of html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)) {
+  for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const attributes = match[1];
-    const href = attributes.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+    const href = attributes.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || '';
     if (!href) continue;
-    const rel = attributes.match(/\\brel\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
-    const ariaLabel = attributes.match(/\\baria-label\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
-    const title = attributes.match(/\\btitle\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
-    const className = attributes.match(/\\bclass\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
-    const linkText = decodeHtml(match[2]).replace(/\\s+/g, ' ').trim();
-    const explicitNext = /\\bnext\\b/i.test(rel + ' ' + ariaLabel + ' ' + title + ' ' + className);
-    const nextText = /^(?:next(?:\\s*(?:page|»|›|→|&raquo;))?|older(?:\\s+posts?)?|»|›|→)$/i.test(linkText);
+    const rel = attributes.match(/\brel\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const ariaLabel = attributes.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const title = attributes.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const className = attributes.match(/\bclass\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const linkText = decodeHtml(match[2]).replace(/\s+/g, ' ').trim();
+    const explicitNext = /\bnext\b/i.test(rel + ' ' + ariaLabel + ' ' + title + ' ' + className);
+    const nextText = /^(?:next(?:\s*(?:page|»|›|→|&raquo;))?|older(?:\s+posts?)?|»|›|→)$/i.test(linkText);
     if (!explicitNext && !nextText) continue;
     return absoluteUrl(href, baseUrl);
   }
