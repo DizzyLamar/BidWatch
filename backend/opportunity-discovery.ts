@@ -299,7 +299,12 @@ export function extractNextPageUrl(html: string, baseUrl: string): string {
     const explicitNext = /\bnext\b/i.test(rel + ' ' + ariaLabel + ' ' + title + ' ' + className);
     const nextText = /^(?:next(?:\s*(?:page|»|›|→|&raquo;))?|older(?:\s+posts?)?|»|›|→)$/i.test(linkText);
     if (!explicitNext && !nextText) continue;
-    return absoluteUrl(href, baseUrl);
+    const resolved = absoluteUrl(href, baseUrl);
+    try {
+      if (new URL(resolved).origin === new URL(baseUrl).origin) return resolved;
+    } catch {
+      // Ignore malformed pagination links and keep looking for a valid one.
+    }
   }
   return '';
 }
