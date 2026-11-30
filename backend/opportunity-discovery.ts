@@ -382,14 +382,21 @@ async function scanCareersMalawiPage(
   // REST API so we get the full article body without crawling protected
   // detail pages.
   try {
-    const listingHtml = await fetchText(source.url);
-    const links = linkCandidates(listingHtml, source.url)
-      .filter(link => link.url.startsWith('https://careersmw.com/'))
-      .filter(link => !/\/page\/\d+\/?$|\/category\/|\/tag\//i.test(link.url));
+    const listing = await fetchPublicListingPages(source.url);
+    if (!listing.pages.length) throw new Error('No Careers Malawi listing page could be fetched.');
+    const linksByUrl = new Map<string, { title: string; url: string }>();
+    for (const page of listing.pages) {
+      for (const link of linkCandidates(page.html, page.url)
+        .filter(link => link.url.startsWith('https://careersmw.com/'))
+        .filter(link => !/\\/page\\/\\d+\\/?$|\\/category\\/|\\/tag\\//i.test(link.url))) {
+        linksByUrl.set(link.url, link);
+      }
+    }
+    const links = Array.from(linksByUrl.values());
 
     const postIds = Array.from(new Set(
       links
-        .map(link => link.url.match(/\/(\d+)(?:-\d+)?\/?$/)?.[1] || '')
+        .map(link => link.url.match(/\\/(\\d+)(?:-\\d+)?\\/?$/)?.[1] || '')
         .filter(Boolean),
     ));
     const listingLinkByTitle = new Map(
@@ -398,7 +405,7 @@ async function scanCareersMalawiPage(
 
     const notices: Opportunity[] = [];
     let parsed = 0;
-    let failed = 0;
+    let failed = listing.failedCount;
 
     // WordPress accepts up to 100 IDs in one request. Batch defensively in
     // case the listing grows beyond that.
@@ -535,7 +542,9 @@ async function scanCareersMalawiPage(
       'Careers Malawi ' +
         (source.id === 'careersmw-consultancies' ? 'consultancies' : 'tenders') +
         ' listing returned ' + links.length +
-        ' records; WordPress API parsed ' + parsed +
+        ' unique notice links across ' + listing.pages.length + ' page(s)' +
+        (listing.hasMore ? ' (stopped at the ' + MAX_PUBLIC_LISTING_PAGES + '-page safety cap)' : '') +
+        '; WordPress API parsed ' + parsed +
         '; ' + unique.length +
         ' matched the technology classifier.',
     );
@@ -567,9 +576,13 @@ async function scanCareersMalawi(): Promise<OpportunitySourceResult[]> {
 async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promise<OpportunitySourceResult> {
   const started = Date.now();
   try {
-    const html = await fetchText(source.url);
-    if (html.length < 120) return sourceResult(source, started, 0, 0, [], 1, 'The public page did not expose enough procurement content for extraction.', 'error');
-    const raw = publicCandidates(html, source);
+    const listing = await fetchPublicListingPages(source.url);
+    if (!listing.pages.length || listing.pages.every(page => page.html.length < 120)) {
+      return sourceResult(source, started, 0, 0, [], Math.max(1, listing.failedCount), 'The public listing pages did not expose enough procurement content for extraction.', 'error');
+    }
+    const raw = listing.pages.flatMap(page =>
+      page.html.length >= 120 ? publicCandidates(page.html, source, page.url) : [],
+    );
     const normalized = raw.map(item => normalizeCandidate(item, source.id, source.name, source.url, text(item.reference), text(item.description)));
     const notices = normalized.filter((item): item is Opportunity => Boolean(item));
     const unique = deduplicateSourceNotices(notices);
@@ -582,10 +595,12 @@ async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promi
       raw.length,
       raw.length,
       unique,
-      0,
+      listing.failedCount,
       raw.length
-        ? 'Fetched and parsed ' + raw.length + ' public records; ' + unique.length + ' matched the technology classifier.'
-        : 'Source responded successfully but exposed no procurement records to the deterministic extractor.',
+        ? 'Fetched and parsed ' + raw.length + ' public records across ' + listing.pages.length + ' page(s)' +
+          (listing.hasMore ? ' (stopped at the ' + MAX_PUBLIC_LISTING_PAGES + '-page safety cap)' : '') +
+          '; ' + unique.length + ' matched the technology classifier.'
+        : 'Source responded successfully across ' + listing.pages.length + ' page(s) but exposed no procurement records to the deterministic extractor.',
     );
   } catch (error) {
     return sourceResult(source, started, 0, 0, [], 1, 'The public source could not be scanned: ' + (error instanceof Error ? error.message : 'unknown source error'), 'error');
