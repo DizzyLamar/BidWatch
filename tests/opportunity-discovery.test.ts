@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { opportunityGroupingKey, type OpportunityUpdate } from '../backend/opportunity-discovery';
+import { deduplicateSourceNotices, opportunityGroupingKey, type Opportunity, type OpportunityUpdate } from '../backend/opportunity-discovery';
 
 function opportunity(overrides: Partial<OpportunityUpdate> = {}): OpportunityUpdate {
   return {
@@ -50,4 +50,18 @@ test('content-hash identity corroborates across sources only when a hash exists'
     opportunityGroupingKey(opportunity({ reference: undefined, organisation: undefined, url: undefined, sourceId: 'ppda' })),
     opportunityGroupingKey(opportunity({ reference: undefined, organisation: undefined, url: undefined, sourceId: 'maneps' })),
   );
+});
+
+test('source notice deduplication preserves more than 100 unique matches', () => {
+  const notices: Opportunity[] = Array.from({ length: 125 }, (_, index) => ({
+    title: 'ICT procurement notice ' + index,
+    reference: 'ICT/' + index,
+    sourceId: 'maneps',
+    source: 'MANePS',
+    sourceUrl: 'https://maneps.mw/procurement-notice',
+    matchedTerms: ['ICT'],
+  }));
+  const deduplicated = deduplicateSourceNotices(notices);
+  assert.equal(deduplicated.length, 125);
+  assert.deepEqual(deduplicateSourceNotices([...notices, notices[0]]), deduplicated);
 });
