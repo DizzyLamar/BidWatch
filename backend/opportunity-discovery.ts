@@ -841,11 +841,15 @@ export function filterOpportunitySourceResultsForIndustry(
   });
 }
 
+export function normalizeOpportunityReadLimit(limit: number): number {
+  return Number.isFinite(limit) ? Math.min(5000, Math.max(1, Math.floor(limit))) : 5000;
+}
+
 export async function listOpportunityUpdates(limit = 5000, industry?: string | null) {
   // The scoped record repository supports up to 5,000 records per read.
   // Honour smaller callers (for example, the post-scan deadline verification
   // pass) while allowing the feed endpoint to request the full supported page.
-  const safeLimit = Number.isFinite(limit) ? Math.min(5000, Math.max(1, Math.floor(limit))) : 5000;
+  const safeLimit = normalizeOpportunityReadLimit(limit);
   const result = await db.list<OpportunityUpdate>('opportunity_updates', { limit: safeLimit });
   const current = result.items.filter(item => item.state !== 'dismissed');
 
