@@ -12,7 +12,9 @@ export type RelevanceLevel = 'high' | 'medium' | 'low';
 export type FitLevel = 'direct' | 'partner' | 'peripheral';
 export type CapabilityCategory =
   | 'Software & Development' | 'Cybersecurity' | 'IT Infrastructure' | 'ICT Hardware'
-  | 'IT Support' | 'Telecommunications' | 'Data & Analytics' | 'Digital Services' | 'Consulting';
+  | 'IT Support' | 'Telecommunications' | 'Data & Analytics' | 'Digital Services' | 'Consulting'
+  | 'Physical Security & Access Control' | 'Construction & Engineering'
+  | 'Manufacturing & Industrial' | 'Healthcare & Medical' | 'Education & Training';
 
 type Classification = {
   relevanceScore: number;
@@ -26,14 +28,19 @@ type Classification = {
 
 const CATEGORY_TERMS: Record<CapabilityCategory, string[]> = {
   'Software & Development': ['software development','application development','web development','mobile application','mobile app','software implementation','system development','information system','management information system','mis','erp','crm','api','systems integration','database','web portal','website','digital platform','automation'],
-  Cybersecurity: ['cybersecurity','cyber security','information security','penetration testing','penetration test','vulnerability assessment','security assessment','security audit','soc','siem','endpoint security','edr','xdr','firewall','network security','identity and access management','iam','zero trust','privileged access','mfa','multi-factor authentication','data protection','privacy','digital forensics','incident response','iso 27001','pci dss','dlp','managed detection','managed security','cloud security','access control','biometric','cctv','surveillance','smart gate','truck parking','parking management','stock management system','real time stock management','fleet management','vehicle tracking','pos system','point of sale','electronic records','document management','digital registration','telemetry','iot','radio communication','pabx','public address system','generator monitoring','ups battery'],
+  Cybersecurity: ['cybersecurity','cyber security','information security','penetration testing','penetration test','vulnerability assessment','security assessment','security audit','soc','siem','endpoint security','edr','xdr','firewall','network security','identity and access management','iam','zero trust','privileged access','mfa','multi-factor authentication','data protection','privacy','digital forensics','incident response','iso 27001','pci dss','dlp','managed detection','managed security','cloud security'],
   'IT Infrastructure': ['server','data centre','data center','network','router','switch','wireless','wi-fi','wifi','structured cabling','lan','wan','cloud','backup','disaster recovery','business continuity','ups','virtualization','virtualisation','storage'],
   'ICT Hardware': ['ict equipment','ict devices','computer','computers','desktop','laptop','tablet','printer','scanner','server equipment','storage device','computer accessories','communication gadgets','hardware'],
   'IT Support': ['ict support','it support','technical support','helpdesk','help desk','managed services','maintenance','computer maintenance','software maintenance','hardware maintenance','system administration','repair and maintenance','it consulting'],
   Telecommunications: ['internet services','internet connectivity','connectivity','telecommunications','telecommunication','pabx','voip','voice over ip','communication system'],
   'Data & Analytics': ['data analytics','business intelligence','data management','data warehouse','data collection','dashboard','reporting','gis','geographic information system','artificial intelligence','machine learning','real time stock management system'],
-  'Digital Services': ['digital transformation','digital services','online platform','e-commerce','online system','electronic system','digital platform','online portal'],
+  'Digital Services': ['digital transformation','digital services','online platform','e-commerce','online system','electronic system','digital platform','online portal','fleet management','vehicle tracking','pos system','point of sale','electronic records','document management','digital registration','stock management system'],
   Consulting: ['ict consultancy','it consultancy','technology consulting','ict consulting','cybersecurity consulting','information security consultancy','advisory services','technology advisory'],
+  'Physical Security & Access Control': ['access control system','access control','biometric access','biometric system','cctv','closed circuit television','video surveillance','surveillance system','smart gate','gate barrier','truck parking system','parking access system','security scanner','x-ray baggage scanner','intrusion detection','perimeter security','alarm system','security cameras'],
+  'Construction & Engineering': ['construction works','civil works','civil engineering','building works','building construction','road works','road construction','road rehabilitation','bridge construction','bridges','culverts','water reticulation','water infrastructure','plumbing','painting','roofing','masonry','carpentry','architectural design','quantity surveying','structural engineering','construction supervision','renovation works','rehabilitation works','borehole construction','irrigation scheme'],
+  'Manufacturing & Industrial': ['manufacturing equipment','industrial machinery','production line','processing plant','milling plant','fabrication','machine tools','factory equipment','industrial equipment','plant and machinery','food processing equipment','packaging equipment','agro-processing','textile machinery','welding equipment'],
+  'Healthcare & Medical': ['medical supplies','medical equipment','medicines','pharmaceuticals','pharmaceutical products','vaccine','vaccines','laboratory equipment','diagnostic equipment','hospital equipment','surgical equipment','medical consumables','x-ray equipment','radiology equipment','pathology equipment','blood bank equipment','patient monitoring equipment','clinical equipment'],
+  'Education & Training': ['educational materials','teaching materials','learning materials','textbooks','school furniture','classroom furniture','school supplies','training services','vocational training','e-learning','learning management system','school management system','curriculum development','education technology'],
 };
 
 const SECTION_WEIGHTS: Record<string, number> = { title: 5, description: 3, scope: 4, requirements: 3, category: 3 };
@@ -116,7 +123,7 @@ export function classifyTender(fields: { title: string; description: string; sco
   }).slice(0, 16);
   let relevanceScore = Math.min(100, strongCategories.reduce((sum, [, score]) => sum + score, 0));
   const explicitCyber = strongCategories.some(([category]) => category === 'Cybersecurity');
-  if (constructionHeavy && !explicitCyber && strongCategories.length) relevanceScore = Math.max(0, relevanceScore - 12);
+  if (constructionHeavy && !explicitCyber && !strongCategories.some(([category]) => category === 'Construction & Engineering')) relevanceScore = Math.max(0, relevanceScore - 12);
   const weakContextHits = WEAK_CONTEXT_TERMS.filter(term => sections.some(([, value]) => value.includes(term)));
   if (weakContextHits.length && !strongCategories.length) relevanceScore = 0;
 
@@ -786,13 +793,14 @@ const INDUSTRY_CAPABILITY_CATEGORIES: Record<string, CapabilityCategory[] | null
   'ict and technology': [
     'Software & Development', 'Cybersecurity', 'IT Infrastructure', 'ICT Hardware',
     'IT Support', 'Telecommunications', 'Data & Analytics', 'Digital Services', 'Consulting',
+    'Physical Security & Access Control',
   ],
   cybersecurity: ['Cybersecurity'],
   'consulting and professional services': ['Consulting'],
-  'construction and engineering': [],
-  manufacturing: [],
-  healthcare: [],
-  education: [],
+  'construction and engineering': ['Construction & Engineering'],
+  manufacturing: ['Manufacturing & Industrial'],
+  healthcare: ['Healthcare & Medical'],
+  education: ['Education & Training'],
 };
 
 function categoriesForIndustry(industry?: string | null): Set<string> | null {
