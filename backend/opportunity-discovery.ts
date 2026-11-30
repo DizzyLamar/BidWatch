@@ -513,10 +513,10 @@ async function scanCareersMalawiPage(
 async function scanCareersMalawi(): Promise<OpportunitySourceResult[]> {
   const tenderSource = OPPORTUNITY_SOURCES.find(item => item.id === 'careersmw')!;
   const consultancySource = OPPORTUNITY_SOURCES.find(item => item.id === 'careersmw-consultancies')!;
-  return [
-    await scanCareersMalawiPage(tenderSource),
-    await scanCareersMalawiPage(consultancySource),
-  ];
+  return Promise.all([
+    scanCareersMalawiPage(tenderSource),
+    scanCareersMalawiPage(consultancySource),
+  ]);
 }
 async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promise<OpportunitySourceResult> {
   const started = Date.now();
@@ -640,16 +640,29 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
 }
 
 export async function discoverPlatformOpportunities() {
-  const results: OpportunitySourceResult[] = [];
-  for (const source of OPPORTUNITY_SOURCES) {
-    if (source.id === 'maneps') results.push(await scanManeps());
-    else if (source.id === 'careersmw') {
-      const careersResults = await scanCareersMalawi();
-      results.push(...careersResults);
-    }
-    else results.push(await scanPublicPage(source));
-  }
-  return results;
+  // Sources are independent. Run them concurrently while preserving the
+  // declared source order in the returned diagnostics.
+  const batches = await Promise.all(OPPORTUNITY_SOURCES
+    .filter(source => source.id !== 'careersmw-consultancies')
+    .map(async source => {
+      try {
+        if (source.id === 'maneps') return [await scanManeps()];
+        if (source.id === 'careersmw') return await scanCareersMalawi();
+        return [await scanPublicPage(source)];
+      } catch (error) {
+        return [sourceResult(
+          source,
+          Date.now(),
+          0,
+          0,
+          [],
+          1,
+          'Source scan failed unexpectedly: ' + (error instanceof Error ? error.message : String(error)),
+          'error',
+        )];
+      }
+    }));
+  return batches.flat();
 }
 
 function normalizeIdentityPart(value: unknown) {
