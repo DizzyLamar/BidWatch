@@ -861,6 +861,8 @@ export async function listOpportunityUpdates(limit = 5000, industry?: string | n
     const sources = Array.from(new Set(group.map(item => item.source))).filter(Boolean);
     return {
       ...representative,
+      categories: Array.from(new Set(group.flatMap(item => item.categories || []))),
+      matchedTerms: Array.from(new Set(group.flatMap(item => item.matchedTerms || []))),
       alsoListedOn: sources.filter(source => source !== representative.source),
     };
   });
