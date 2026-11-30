@@ -729,8 +729,11 @@ export async function persistOpportunityUpdates(
   }
   return timestamp;
 }
-export async function listOpportunityUpdates(limit = 100) {
-  const result = await db.list<OpportunityUpdate>('opportunity_updates', { limit: 2000 });
+export async function listOpportunityUpdates(limit = 5000) {
+  // The scoped record repository supports up to 5,000 records per read.
+  // Keep the discovery feed aligned with that ceiling instead of silently
+  // truncating it to the first 60 records at the API boundary.
+  const result = await db.list<OpportunityUpdate>('opportunity_updates', { limit: 5000 });
   const current = result.items.filter(item => item.state !== 'dismissed');
 
   // Discovery is persisted per source so provenance is never lost. The UI, however,
@@ -743,10 +746,13 @@ export async function listOpportunityUpdates(limit = 100) {
     const organisation = normalizeIdentityPart(item.organisation);
     const canonicalUrl = text(item.url).toLowerCase().replace(/#.*$/, '').replace(/\/$/, '');
     const contentKey = item.contentHash ? 'content:' + item.contentHash : 'title:' + normalizeForMatch(text(item.title));
+    // A reference without a buyer is not globally unique. Keep it source-scoped
+    // so unrelated notices from different publishers are never collapsed.
     const key = reference && organisation ? 'reference-org:' + reference + '|' + organisation
-      : reference ? 'reference:' + reference
+      : reference ? 'source-reference:' + item.sourceId + '|' + reference
       : canonicalUrl ? 'url:' + canonicalUrl
-      : contentKey;
+      : item.contentHash ? contentKey
+      : 'source-content:' + item.sourceId + '|' + contentKey;
     const group = groups.get(key) || [];
     group.push(item);
     groups.set(key, group);
