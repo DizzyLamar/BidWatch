@@ -286,7 +286,46 @@ function linkCandidates(html: string, baseUrl: string) {
   return candidates;
 }
 
-function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[number]) {
+export function extractNextPageUrl(html: string, baseUrl: string): string {
+  for (const match of html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)) {
+    const attributes = match[1];
+    const href = attributes.match(/\\bhref\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+    if (!href) continue;
+    const rel = attributes.match(/\\brel\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+    const ariaLabel = attributes.match(/\\baria-label\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+    const title = attributes.match(/\\btitle\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+    const className = attributes.match(/\\bclass\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+    const linkText = decodeHtml(match[2]).replace(/\\s+/g, ' ').trim();
+    const explicitNext = /\\bnext\\b/i.test(rel + ' ' + ariaLabel + ' ' + title + ' ' + className);
+    const nextText = /^(?:next(?:\\s*(?:page|»|›|→|&raquo;))?|older(?:\\s+posts?)?|»|›|→)$/i.test(linkText);
+    if (!explicitNext && !nextText) continue;
+    return absoluteUrl(href, baseUrl);
+  }
+  return '';
+}
+
+const MAX_PUBLIC_LISTING_PAGES = 5;
+
+async function fetchPublicListingPages(startUrl: string) {
+  const pages: Array<{ url: string; html: string }> = [];
+  const seen = new Set<string>();
+  let nextUrl = startUrl;
+  let failedCount = 0;
+  while (nextUrl && pages.length < MAX_PUBLIC_LISTING_PAGES && !seen.has(nextUrl)) {
+    seen.add(nextUrl);
+    try {
+      const html = await fetchText(nextUrl);
+      pages.push({ url: nextUrl, html });
+      nextUrl = extractNextPageUrl(html, nextUrl);
+    } catch {
+      failedCount += 1;
+      break;
+    }
+  }
+  return { pages, failedCount, hasMore: Boolean(nextUrl && pages.length >= MAX_PUBLIC_LISTING_PAGES) };
+}
+
+function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[number], pageUrl = source.url) {
   const candidates: Array<Record<string, unknown>> = [];
   for (const row of extractRows(html)) {
     const joined = row.cells.join(' ');
@@ -300,11 +339,11 @@ function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[numbe
       deadline: extractDeadline(joined),
       description: row.cells.slice(0, 6).join(' — '),
       noticeType: 'Procurement notice',
-      url: absoluteUrl(row.links[0] || '', source.url) || source.url,
+      url: absoluteUrl(row.links[0] || '', pageUrl) || pageUrl,
     });
   }
   if (candidates.length) return candidates;
-  return linkCandidates(html, source.url).map(link => ({
+  return linkCandidates(html, pageUrl).map(link => ({
     title: link.title,
     organisation: '',
     reference: extractReference(link.title),
