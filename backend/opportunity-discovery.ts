@@ -309,6 +309,14 @@ function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[numbe
   }));
 }
 
+export function deduplicateSourceNotices(notices: Opportunity[]): Opportunity[] {
+  const unique = new Map<string, Opportunity>();
+  for (const item of notices) {
+    unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
+  }
+  return unique;
+}
+
 function sourceResult(source: typeof OPPORTUNITY_SOURCES[number], started: number, rawCount: number, parsedCount: number, notices: Opportunity[], failedCount: number, message: string, status: 'ok' | 'error' = 'ok', accessMethod: 'public-page' | 'public-ocds-api' = 'public-page'): OpportunitySourceResult {
   return {
     sourceId: source.id, source: source.name, sourceUrl: source.url, status, accessMethod, notices,
@@ -469,13 +477,7 @@ async function scanCareersMalawiPage(
       }
     }
 
-    const unique = new Map<string, Opportunity>();
-    for (const item of notices) {
-      unique.set(
-        (item.reference + '|' + item.url + '|' + item.title).toLowerCase(),
-        item,
-      );
-    }
+    const unique = deduplicateSourceNotices(notices);
 
     return sourceResult(
       source,
@@ -524,8 +526,7 @@ async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promi
     const raw = publicCandidates(html, source);
     const normalized = raw.map(item => normalizeCandidate(item, source.id, source.name, source.url, text(item.reference), text(item.description)));
     const notices = normalized.filter((item): item is Opportunity => Boolean(item));
-    const unique = new Map<string, Opportunity>();
-    for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
+    const unique = deduplicateSourceNotices(notices);
     // A candidate rejected by the classifier is still a successfully parsed
     // procurement notice. "failedCount" is reserved for extraction/fetch
     // failures, so source health does not report irrelevant notices as errors.
@@ -603,8 +604,7 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
         .map(candidate => normalizeCandidate(candidate, source.id, source.name, source.url, text(candidate.reference)))
         .filter((item): item is Opportunity => Boolean(item))
     );
-    const unique = new Map<string, Opportunity>();
-    for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
+    const unique = deduplicateSourceNotices(notices);
     return sourceResult(
       source, started, items.length, parsedDetails.length, Array.from(unique.values()), failedDetails,
       'MANePS OCDS API returned ' + items.length + ' index records; parsed ' + parsedDetails.length +
