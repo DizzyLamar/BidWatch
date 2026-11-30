@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deduplicateSourceNotices, opportunityGroupingKey, type Opportunity, type OpportunityUpdate } from '../backend/opportunity-discovery';
+import { deduplicateSourceNotices, mapWithConcurrency, opportunityGroupingKey, type Opportunity, type OpportunityUpdate } from '../backend/opportunity-discovery';
 
 function opportunity(overrides: Partial<OpportunityUpdate> = {}): OpportunityUpdate {
   return {
@@ -64,4 +64,34 @@ test('source notice deduplication preserves more than 100 unique matches', () =>
   const deduplicated = deduplicateSourceNotices(notices);
   assert.equal(deduplicated.length, 125);
   assert.deepEqual(deduplicateSourceNotices([...notices, notices[0]]), deduplicated);
+});
+
+test('bounded mapper respects concurrency and preserves input order', async () => {
+  let active = 0;
+  let peak = 0;
+  const result = await mapWithConcurrency([0, 1, 2, 3, 4, 5], 2, async value => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    active -= 1;
+    return value * 10;
+  });
+  assert.equal(peak, 2);
+  assert.deepEqual(result, [0, 10, 20, 30, 40, 50]);
+});
+
+test('bounded mapper continues after an individual item failure when handled by mapper', async () => {
+  const result = await mapWithConcurrency([1, 2, 3], 2, async value => {
+    try {
+      if (value === 2) throw new Error('one record failed');
+      return { value, failed: false };
+    } catch {
+      return { value, failed: true };
+    }
+  });
+  assert.deepEqual(result, [
+    { value: 1, failed: false },
+    { value: 2, failed: true },
+    { value: 3, failed: false },
+  ]);
 });
