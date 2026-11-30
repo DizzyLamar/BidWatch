@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deduplicateSourceNotices, mapWithConcurrency, opportunityGroupingKey, type Opportunity, type OpportunityUpdate } from '../backend/opportunity-discovery';
+import { deduplicateSourceNotices, filterOpportunitySourceResultsForIndustry, filterOpportunityUpdatesForIndustry, mapWithConcurrency, opportunityGroupingKey, type Opportunity, type OpportunitySourceResult, type OpportunityUpdate } from '../backend/opportunity-discovery';
 
 function opportunity(overrides: Partial<OpportunityUpdate> = {}): OpportunityUpdate {
   return {
@@ -94,4 +94,69 @@ test('bounded mapper continues after an individual item failure when handled by 
     { value: 2, failed: true },
     { value: 3, failed: false },
   ]);
+});
+
+test('ICT industry receives ICT capability categories rather than the unfiltered feed', () => {
+  const updates = [
+    opportunity({ id: 'cyber', categories: ['Cybersecurity'] }),
+    opportunity({ id: 'software', categories: ['Software & Development'] }),
+    opportunity({ id: 'construction', categories: [] }),
+  ];
+  assert.deepEqual(
+    filterOpportunityUpdatesForIndustry(updates, 'ICT and technology').map(item => item.id),
+    ['cyber', 'software'],
+  );
+});
+
+test('Cybersecurity industry receives only cybersecurity-classified notices', () => {
+  const updates = [
+    opportunity({ id: 'cyber', categories: ['Cybersecurity'] }),
+    opportunity({ id: 'infra', categories: ['IT Infrastructure'] }),
+    opportunity({ id: 'software', categories: ['Software & Development'] }),
+  ];
+  assert.deepEqual(
+    filterOpportunityUpdatesForIndustry(updates, 'Cybersecurity').map(item => item.id),
+    ['cyber'],
+  );
+});
+
+test('general procurement and legacy organisations retain the broad feed', () => {
+  const updates = [
+    opportunity({ id: 'cyber', categories: ['Cybersecurity'] }),
+    opportunity({ id: 'infra', categories: ['IT Infrastructure'] }),
+  ];
+  assert.equal(filterOpportunityUpdatesForIndustry(updates, null), updates);
+  assert.equal(filterOpportunityUpdatesForIndustry(updates, 'General procurement'), updates);
+  assert.equal(filterOpportunityUpdatesForIndustry(updates, 'legacy custom value'), updates);
+});
+
+test('industries without a supported ICT category mapping do not receive unrelated ICT notices', () => {
+  const updates = [opportunity({ categories: ['Cybersecurity'] })];
+  assert.deepEqual(filterOpportunityUpdatesForIndustry(updates, 'Construction and engineering'), []);
+});
+
+test('scan results apply the same industry filter without changing source extraction counts', () => {
+  const result: OpportunitySourceResult = {
+    sourceId: 'ppda',
+    source: 'PPDA',
+    sourceUrl: 'https://ppda.mw/tenders',
+    status: 'ok',
+    accessMethod: 'public-page',
+    notices: [
+      opportunity({ id: 'cyber', categories: ['Cybersecurity'] }),
+      opportunity({ id: 'infra', categories: ['IT Infrastructure'] }),
+    ],
+    fetchedCount: 10,
+    parsedCount: 10,
+    relevantCount: 2,
+    failedCount: 0,
+    durationMs: 100,
+    checkedAt: '2026-01-01T00:00:00.000Z',
+    message: 'Fetched 10 records.',
+  };
+  const [filtered] = filterOpportunitySourceResultsForIndustry([result], 'Cybersecurity');
+  assert.deepEqual(filtered.notices.map(item => item.id), ['cyber']);
+  assert.equal(filtered.fetchedCount, 10);
+  assert.equal(filtered.parsedCount, 10);
+  assert.equal(filtered.relevantCount, 1);
 });
