@@ -646,6 +646,23 @@ function updateKey(item: Opportunity) {
   return item.sourceId + '|content|' + (item.contentHash || hashContent([item.title, item.organisation, item.deadline].join('|')));
 }
 
+/**
+ * Cross-source display identity. A reference without a buyer is only unique
+ * within its source; never merge it globally. Canonical URLs and identical
+ * content hashes remain useful corroborating signals across publishers.
+ */
+export function opportunityGroupingKey(item: Pick<OpportunityUpdate, 'sourceId' | 'reference' | 'organisation' | 'url' | 'contentHash' | 'title'>) {
+  const reference = normalizeIdentityPart(item.reference);
+  const organisation = normalizeIdentityPart(item.organisation);
+  const canonicalUrl = text(item.url).toLowerCase().replace(/#.*$/, '').replace(/\/$/, '');
+  const contentKey = item.contentHash ? 'content:' + item.contentHash : 'title:' + normalizeForMatch(text(item.title));
+  return reference && organisation ? 'reference-org:' + reference + '|' + organisation
+    : reference ? 'source-reference:' + item.sourceId + '|' + reference
+    : canonicalUrl ? 'url:' + canonicalUrl
+    : item.contentHash ? contentKey
+    : 'source-content:' + item.sourceId + '|' + contentKey;
+}
+
 export async function persistOpportunityUpdates(
   results: OpportunitySourceResult[],
   scanType: 'scheduled' | 'manual' = 'manual',
@@ -742,17 +759,7 @@ export async function listOpportunityUpdates(limit = 5000) {
   // while retaining every source in alsoListedOn.
   const groups = new Map<string, OpportunityUpdate[]>();
   for (const item of current) {
-    const reference = normalizeIdentityPart(item.reference);
-    const organisation = normalizeIdentityPart(item.organisation);
-    const canonicalUrl = text(item.url).toLowerCase().replace(/#.*$/, '').replace(/\/$/, '');
-    const contentKey = item.contentHash ? 'content:' + item.contentHash : 'title:' + normalizeForMatch(text(item.title));
-    // A reference without a buyer is not globally unique. Keep it source-scoped
-    // so unrelated notices from different publishers are never collapsed.
-    const key = reference && organisation ? 'reference-org:' + reference + '|' + organisation
-      : reference ? 'source-reference:' + item.sourceId + '|' + reference
-      : canonicalUrl ? 'url:' + canonicalUrl
-      : item.contentHash ? contentKey
-      : 'source-content:' + item.sourceId + '|' + contentKey;
+    const key = opportunityGroupingKey(item);
     const group = groups.get(key) || [];
     group.push(item);
     groups.set(key, group);
