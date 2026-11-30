@@ -782,7 +782,58 @@ export async function persistOpportunityUpdates(
   }
   return timestamp;
 }
-export async function listOpportunityUpdates(limit = 5000) {
+const INDUSTRY_CAPABILITY_CATEGORIES: Record<string, CapabilityCategory[] | null> = {
+  'ict and technology': [
+    'Software & Development', 'Cybersecurity', 'IT Infrastructure', 'ICT Hardware',
+    'IT Support', 'Telecommunications', 'Data & Analytics', 'Digital Services', 'Consulting',
+  ],
+  cybersecurity: ['Cybersecurity'],
+  'consulting and professional services': ['Consulting'],
+  'construction and engineering': [],
+  manufacturing: [],
+  healthcare: [],
+  education: [],
+};
+
+function categoriesForIndustry(industry?: string | null): Set<string> | null {
+  const key = text(industry).toLocaleLowerCase('en');
+  if (!key || key === 'general procurement' || key === 'other') return null;
+  const categories = INDUSTRY_CAPABILITY_CATEGORIES[key];
+  // Unknown/legacy values retain the broad feed rather than silently hiding records.
+  return categories === undefined ? null : new Set(categories);
+}
+
+export function filterOpportunityUpdatesForIndustry<T extends { categories?: string[] }>(
+  updates: T[],
+  industry?: string | null,
+): T[] {
+  const allowed = categoriesForIndustry(industry);
+  if (allowed === null) return updates;
+  return updates.filter(item =>
+    Array.isArray(item.categories) && item.categories.some(category => allowed.has(category)),
+  );
+}
+
+export function filterOpportunitySourceResultsForIndustry(
+  results: OpportunitySourceResult[],
+  industry?: string | null,
+): OpportunitySourceResult[] {
+  const allowed = categoriesForIndustry(industry);
+  if (allowed === null) return results;
+  return results.map(result => {
+    const notices = result.notices.filter(item =>
+      Array.isArray(item.categories) && item.categories.some(category => allowed.has(category)),
+    );
+    return {
+      ...result,
+      notices,
+      relevantCount: notices.length,
+      message: result.message + ' Organisation industry filter: ' + notices.length + ' matching notices.',
+    };
+  });
+}
+
+export async function listOpportunityUpdates(limit = 5000, industry?: string | null) {
   // The scoped record repository supports up to 5,000 records per read.
   // Keep the discovery feed aligned with that ceiling instead of silently
   // truncating it to the first 60 records at the API boundary.
@@ -814,7 +865,7 @@ export async function listOpportunityUpdates(limit = 5000) {
     };
   });
 
-  return merged
+  return filterOpportunityUpdatesForIndustry(merged, industry)
     .sort((a, b) =>
       (b.relevanceScore || 0) - (a.relevanceScore || 0) ||
       new Date(b.lastSeenAt || b.firstSeenAt).getTime() - new Date(a.lastSeenAt || a.firstSeenAt).getTime()
