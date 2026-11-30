@@ -490,7 +490,7 @@ async function scanCareersMalawiPage(
         (source.id === 'careersmw-consultancies' ? 'consultancies' : 'tenders') +
         ' listing returned ' + links.length +
         ' records; WordPress API parsed ' + parsed +
-        '; ' + unique.size +
+        '; ' + unique.length +
         ' matched the technology classifier.',
     );
   } catch (error) {
@@ -538,7 +538,7 @@ async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promi
       unique,
       0,
       raw.length
-        ? 'Fetched and parsed ' + raw.length + ' public records; ' + unique.size + ' matched the technology classifier.'
+        ? 'Fetched and parsed ' + raw.length + ' public records; ' + unique.length + ' matched the technology classifier.'
         : 'Source responded successfully but exposed no procurement records to the deterministic extractor.',
     );
   } catch (error) {
@@ -608,7 +608,7 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
     return sourceResult(
       source, started, items.length, parsedDetails.length, unique, failedDetails,
       'MANePS OCDS API returned ' + items.length + ' index records; parsed ' + parsedDetails.length +
-      ' detail records; ' + unique.size + ' matched the technology classifier.',
+      ' detail records; ' + unique.length + ' matched the technology classifier.',
       'ok', 'public-ocds-api'
     );
   } catch {
