@@ -63,6 +63,8 @@ export type OpportunitySourceResult = {
   durationMs: number;
   checkedAt: string;
   message: string;
+  /** False when the scanner has not examined the complete upstream snapshot. */
+  snapshotComplete?: boolean;
 };
 
 export type OpportunityUpdate = Opportunity & {
@@ -605,12 +607,16 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
     );
     const unique = new Map<string, Opportunity>();
     for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
-    return sourceResult(
+    const result = sourceResult(
       source, started, items.length, parsedDetails.length, Array.from(unique.values()).slice(0, 100), failedDetails,
       'MANePS OCDS API returned ' + items.length + ' index records; parsed ' + parsedDetails.length +
       ' detail records; ' + unique.size + ' matched the technology classifier.',
       'ok', 'public-ocds-api'
     );
+    // The current scanner reads only the first 250 index rows and resolves
+    // details for at most 120. It is therefore not a complete source snapshot.
+    // Never infer that older MANePS notices disappeared from a partial batch.
+    return { ...result, snapshotComplete: false };
   } catch {
     return sourceResult(source, started, 0, 0, [], 1, 'MANePS public OCDS endpoint could not be reached. BidWatch did not use a supplier login or browser session.', 'error', 'public-ocds-api');
   }
@@ -644,6 +650,11 @@ function updateKey(item: Opportunity) {
   const canonicalUrl = text(item.url).toLowerCase().replace(/#.*$/, '').replace(/\/$/, '');
   if (canonicalUrl) return item.sourceId + '|url|' + canonicalUrl;
   return item.sourceId + '|content|' + (item.contentHash || hashContent([item.title, item.organisation, item.deadline].join('|')));
+}
+
+/** Only a successful, explicitly complete source snapshot can mark old rows as absent. */
+export function canMarkSourceRecordsMissing(result: Pick<OpportunitySourceResult, 'status' | 'snapshotComplete'>) {
+  return result.status === 'ok' && result.snapshotComplete !== false;
 }
 
 export async function persistOpportunityUpdates(
@@ -711,7 +722,7 @@ export async function persistOpportunityUpdates(
     // a successful scan, retain it for history but mark it as no longer seen.
     // Never delete or dismiss it automatically: a source can temporarily omit
     // records, and the bid history must remain auditable.
-    if (result.status === 'ok') {
+    if (canMarkSourceRecordsMissing(result)) {
       for (const current of existing.items.filter(item => item.sourceId === result.sourceId)) {
         const key = updateKey(current);
         if (seenKeys.has(key)) continue;
