@@ -482,7 +482,7 @@ async function scanCareersMalawiPage(
       started,
       links.length,
       parsed || links.length,
-      Array.from(unique.values()).slice(0, 100),
+      Array.from(unique.values()),
       failed,
       'Careers Malawi ' +
         (source.id === 'careersmw-consultancies' ? 'consultancies' : 'tenders') +
@@ -534,7 +534,7 @@ async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promi
       started,
       raw.length,
       raw.length,
-      Array.from(unique.values()).slice(0, 100),
+      Array.from(unique.values()),
       0,
       raw.length
         ? 'Fetched and parsed ' + raw.length + ' public records; ' + unique.size + ' matched the technology classifier.'
@@ -606,7 +606,7 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
     const unique = new Map<string, Opportunity>();
     for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
     return sourceResult(
-      source, started, items.length, parsedDetails.length, Array.from(unique.values()).slice(0, 100), failedDetails,
+      source, started, items.length, parsedDetails.length, Array.from(unique.values()), failedDetails,
       'MANePS OCDS API returned ' + items.length + ' index records; parsed ' + parsedDetails.length +
       ' detail records; ' + unique.size + ' matched the technology classifier.',
       'ok', 'public-ocds-api'
