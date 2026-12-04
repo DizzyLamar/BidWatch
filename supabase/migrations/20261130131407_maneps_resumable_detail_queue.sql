@@ -92,27 +92,27 @@ begin
       index_hash = excluded.index_hash,
       status = case when current.index_hash <> excluded.index_hash
                     then 'pending' else current.status end,
-      attempts = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      attempts = case when current.index_hash <> excluded.index_hash
                       then 0 else current.attempts end,
-      next_attempt_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      next_attempt_at = case when current.index_hash <> excluded.index_hash
                              then now() else current.next_attempt_at end,
-      lease_token = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      lease_token = case when current.index_hash <> excluded.index_hash
                          then null else current.lease_token end,
-      locked_until = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      locked_until = case when current.index_hash <> excluded.index_hash
                           then null else current.locked_until end,
-      detail_payload = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      detail_payload = case when current.index_hash <> excluded.index_hash
                             then null else current.detail_payload end,
-      last_error = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      last_error = case when current.index_hash <> excluded.index_hash
                         then null else current.last_error end,
-      fetched_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      fetched_at = case when current.index_hash <> excluded.index_hash
                         then null else current.fetched_at end,
-      updated_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+      updated_at = case when current.index_hash <> excluded.index_hash
                         then now() else current.updated_at end;
 
   get diagnostics affected = row_count;
   return affected;
 end;
-$;
+$queue$;
 
 create or replace function public.claim_procurement_source_jobs(
   p_source_key text,
@@ -123,7 +123,7 @@ returns setof public.procurement_source_jobs
 language plpgsql
 security definer
 set search_path = pg_catalog, public
-as $$
+as $queue$
 begin
   update public.procurement_source_jobs
   set status = 'dead', lease_token = null, locked_until = null,
@@ -165,7 +165,7 @@ begin
   where j.id = c.id
   returning j.*;
 end;
-$$;
+$queue$;
 
 create or replace function public.complete_procurement_source_job(
   p_job_id uuid,
@@ -176,7 +176,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = pg_catalog, public
-as $$
+as $queue$
 declare affected integer;
 begin
   if p_detail_payload is null or jsonb_typeof(p_detail_payload) <> 'object' then
@@ -198,7 +198,7 @@ begin
   get diagnostics affected = row_count;
   return affected = 1;
 end;
-$$;
+$queue$;
 
 create or replace function public.fail_procurement_source_job(
   p_job_id uuid,
@@ -209,7 +209,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = pg_catalog, public
-as $$
+as $queue$
 declare affected integer;
 begin
   update public.procurement_source_jobs
@@ -229,7 +229,7 @@ begin
   get diagnostics affected = row_count;
   return affected = 1;
 end;
-$$;
+$queue$;
 
 revoke all on function public.enqueue_procurement_source_jobs(text, jsonb) from public, anon, authenticated;
 revoke all on function public.claim_procurement_source_jobs(text, integer, integer) from public, anon, authenticated;
