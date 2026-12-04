@@ -209,11 +209,6 @@ security definer
 set search_path = pg_catalog, public
 as $queue$
 begin
-  update public.procurement_source_jobs
-  set status = 'dead', lease_token = null, locked_until = null,
-      last_error = coalesce(last_error, 'Worker lease expired after maximum attempts'), updated_at = now()
-  where status = 'processing' and locked_until <= now() and attempts >= max_attempts;
-
   if p_source_key is null or length(btrim(p_source_key)) = 0 then
     raise exception 'A source key is required';
   end if;
@@ -223,6 +218,16 @@ begin
   if p_lease_seconds is null or p_lease_seconds < 30 or p_lease_seconds > 900 then
     raise exception 'Lease duration must be between 30 and 900 seconds';
   end if;
+
+  update public.procurement_source_jobs j
+  set status = 'dead', lease_token = null, locked_until = null,
+      last_error = coalesce(j.last_error, 'Worker lease expired after maximum attempts'), updated_at = now()
+  from public.procurement_sources s
+  where s.id = j.source_id
+    and s.source_key = p_source_key
+    and j.status = 'processing'
+    and j.locked_until <= now()
+    and j.attempts >= j.max_attempts;
 
   return query
   with candidates as (
