@@ -75,14 +75,14 @@ begin
     raise exception 'Active procurement source not found';
   end if;
 
-  insert into public.procurement_source_jobs (
+  insert into public.procurement_source_jobs as current (
     source_id, external_id, index_payload, index_hash
   )
   select source_uuid,
          btrim(item->>'external_id'),
          item->'index_payload',
          btrim(item->>'index_hash')
-  from jsonb_array_elements(p_items) as item
+  from jsonb_array_elements(p_items) as entries(item)
   where jsonb_typeof(item) = 'object'
     and nullif(btrim(item->>'external_id'), '') is not null
     and nullif(btrim(item->>'index_hash'), '') is not null
@@ -90,24 +90,24 @@ begin
   on conflict (source_id, external_id) do update
   set index_payload = excluded.index_payload,
       index_hash = excluded.index_hash,
-      status = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                    then 'pending' else public.procurement_source_jobs.status end,
+      status = case when current.index_hash <> excluded.index_hash
+                    then 'pending' else current.status end,
       attempts = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                      then 0 else public.procurement_source_jobs.attempts end,
+                      then 0 else current.attempts end,
       next_attempt_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                             then now() else public.procurement_source_jobs.next_attempt_at end,
+                             then now() else current.next_attempt_at end,
       lease_token = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                         then null else public.procurement_source_jobs.lease_token end,
+                         then null else current.lease_token end,
       locked_until = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                          then null else public.procurement_source_jobs.locked_until end,
+                          then null else current.locked_until end,
       detail_payload = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                            then null else public.procurement_source_jobs.detail_payload end,
+                            then null else current.detail_payload end,
       last_error = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                        then null else public.procurement_source_jobs.last_error end,
+                        then null else current.last_error end,
       fetched_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                        then null else public.procurement_source_jobs.fetched_at end,
+                        then null else current.fetched_at end,
       updated_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
-                        then now() else public.procurement_source_jobs.updated_at end;
+                        then now() else current.updated_at end;
 
   get diagnostics affected = row_count;
   return affected;
