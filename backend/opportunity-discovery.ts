@@ -764,6 +764,12 @@ function normalizeIdentityPart(value: unknown) {
     .replace(/\s+/g, ' ');
 }
 
+export function canMarkSourceRecordsMissing(
+  result: Pick<OpportunitySourceResult, 'status' | 'snapshotComplete'>,
+): boolean {
+  return result.status === 'ok' && result.snapshotComplete !== false;
+}
+
 function updateKey(item: Opportunity) {
   const reference = normalizeIdentityPart(item.reference);
   const organisation = normalizeIdentityPart(item.organisation);
@@ -839,7 +845,7 @@ export async function persistOpportunityUpdates(
     // a successful scan, retain it for history but mark it as no longer seen.
     // Never delete or dismiss it automatically: a source can temporarily omit
     // records, and the bid history must remain auditable.
-    if (result.status === 'ok' && result.snapshotComplete !== false) {
+    if (canMarkSourceRecordsMissing(result)) {
       for (const current of existing.items.filter(item => item.sourceId === result.sourceId)) {
         const key = updateKey(current);
         if (seenKeys.has(key)) continue;
