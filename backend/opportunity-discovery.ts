@@ -627,7 +627,17 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
   const apiBase = 'https://maneps.mw/rms/api/ocds';
   const pageSize = 1000;
   const maxPages = 100;
+  let scanLease: string | null = null;
   try {
+    scanLease = await manepsJobQueue.acquireScanLease(1800);
+    if (!scanLease) {
+      return {
+        ...sourceResult(source, started, 0, 0, [], 0,
+          'Another MANePS index scan currently holds the source lease. This run was skipped safely.',
+          'error', 'public-ocds-api'),
+        snapshotComplete: false,
+      };
+    }
     const indexed = new Map<string, Record<string, unknown>>();
     let indexComplete = false;
     let invalidIndexRecords = 0;
@@ -696,6 +706,10 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
           'error', 'public-ocds-api'),
         snapshotComplete: false,
       };
+    }
+  } finally {
+    if (scanLease) {
+      try { await manepsJobQueue.releaseScanLease(scanLease); } catch { /* Lease expiry is the recovery path. */ }
     }
   }
 }
