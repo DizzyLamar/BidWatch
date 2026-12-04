@@ -75,7 +75,7 @@ begin
     raise exception 'Active procurement source not found';
   end if;
 
-  insert into public.procurement_source_jobs as current (
+  insert into public.procurement_source_jobs as existing_job (
     source_id, external_id, index_payload, index_hash
   )
   select source_uuid,
@@ -90,24 +90,24 @@ begin
   on conflict (source_id, external_id) do update
   set index_payload = excluded.index_payload,
       index_hash = excluded.index_hash,
-      status = case when current.index_hash <> excluded.index_hash
-                    then 'pending' else current.status end,
-      attempts = case when current.index_hash <> excluded.index_hash
-                      then 0 else current.attempts end,
-      next_attempt_at = case when current.index_hash <> excluded.index_hash
-                             then now() else current.next_attempt_at end,
-      lease_token = case when current.index_hash <> excluded.index_hash
-                         then null else current.lease_token end,
-      locked_until = case when current.index_hash <> excluded.index_hash
-                          then null else current.locked_until end,
-      detail_payload = case when current.index_hash <> excluded.index_hash
-                            then null else current.detail_payload end,
-      last_error = case when current.index_hash <> excluded.index_hash
-                        then null else current.last_error end,
-      fetched_at = case when current.index_hash <> excluded.index_hash
-                        then null else current.fetched_at end,
-      updated_at = case when current.index_hash <> excluded.index_hash
-                        then now() else current.updated_at end;
+      status = case when existing_job.index_hash <> excluded.index_hash
+                    then 'pending' else existing_job.status end,
+      attempts = case when existing_job.index_hash <> excluded.index_hash
+                      then 0 else existing_job.attempts end,
+      next_attempt_at = case when existing_job.index_hash <> excluded.index_hash
+                             then now() else existing_job.next_attempt_at end,
+      lease_token = case when existing_job.index_hash <> excluded.index_hash
+                         then null else existing_job.lease_token end,
+      locked_until = case when existing_job.index_hash <> excluded.index_hash
+                          then null else existing_job.locked_until end,
+      detail_payload = case when existing_job.index_hash <> excluded.index_hash
+                            then null else existing_job.detail_payload end,
+      last_error = case when existing_job.index_hash <> excluded.index_hash
+                        then null else existing_job.last_error end,
+      fetched_at = case when existing_job.index_hash <> excluded.index_hash
+                        then null else existing_job.fetched_at end,
+      updated_at = case when existing_job.index_hash <> excluded.index_hash
+                        then now() else existing_job.updated_at end;
 
   get diagnostics affected = row_count;
   return affected;
