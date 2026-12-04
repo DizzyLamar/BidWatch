@@ -82,6 +82,27 @@ export function createManepsJobQueue(client: any) {
       return (data || []).filter(job => job.status === 'processing' && Boolean(job.lease_token && job.locked_until)) as ClaimedManepsJob[];
     },
 
+
+    async listJobs(externalIds: string[]): Promise<Array<Pick<ManepsJob, 'external_id' | 'status' | 'detail_payload'>>> {
+      if (!externalIds.length) return [];
+      const client = database();
+      const sourceResult = await client.from('procurement_sources')
+        .select('id').eq('source_key', 'maneps').maybeSingle();
+      if (sourceResult.error) throw new Error('Could not resolve MANePS source registry: ' + sourceResult.error.message);
+      if (!sourceResult.data?.id) throw new Error('MANePS source registry is not initialized.');
+      const rows: Array<Pick<ManepsJob, 'external_id' | 'status' | 'detail_payload'>> = [];
+      for (let offset = 0; offset < externalIds.length; offset += 500) {
+        const batch = externalIds.slice(offset, offset + 500);
+        const result = await client.from('procurement_source_jobs')
+          .select('external_id,status,detail_payload')
+          .eq('source_id', sourceResult.data.id)
+          .in('external_id', batch);
+        if (result.error) throw new Error('Could not read MANePS job results: ' + result.error.message);
+        rows.push(...(result.data || []));
+      }
+      return rows;
+    },
+
     async complete(job: ClaimedManepsJob, detailPayload: Record<string, unknown>): Promise<boolean> {
       if (!job.lease_token) throw new Error('A current job lease is required.');
       const data = assertRpcResult<boolean>(
