@@ -3,7 +3,7 @@ import { readPagedLegacyInventory } from './legacy-opportunity-inventory';
 import { db, router, json, error, requireAuth, supabaseAdmin, withDatabaseScope, getDatabaseScope, type RouterContext } from './runtime';
 import { requireOrganisation } from './tenancy';
 import { storageService } from './storage';
-import { discoverPlatformOpportunities, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
+import { discoverPlatformOpportunities, processManepsDetailQueue, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
 import { verifyOpportunity } from './opportunity-verification';
 import { createTenantOpportunityLifecycleService, type TenantOpportunityClassification, type TenantLifecycleState } from './tenant-opportunity-lifecycle';
 import { procurementReadRepository, type OpportunityState } from './procurement-repository';
@@ -433,6 +433,15 @@ export async function procurementDiscoveryHandler(_event: unknown) {
   };
 }
 
+export async function manepsDetailWorkerHandler(_event: unknown) {
+  const result = await processManepsDetailQueue(10);
+  return {
+    statusCode: result.leaseLost ? 207 : 200,
+    ...result,
+    checkedAt: now(),
+  };
+}
+
 export async function reminderHandler(_event: unknown) {
   const organisations = await listActiveOrganisations();
   const outcome = await runOrganisationTasks(organisations, async organisation => {
@@ -512,6 +521,7 @@ function isLocalShadowComparisonEnabled(): boolean {
 export const handler = router({
   'POST /api/internal/reminders': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await reminderHandler(ctx); return json(result, result.statusCode); }],
   'POST /api/internal/opportunity-scan': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await procurementDiscoveryHandler(ctx); return json(result, result.statusCode); }],
+  'POST /api/internal/maneps-detail-worker': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await manepsDetailWorkerHandler(ctx); return json(result, result.statusCode); }],
   'GET /api/organisations': [requireAuth(), async ctx => json({ organisations: await listUserOrganisations(ctx) })],
   'GET /api/invitations': [requireAuth(), async ctx => {
     if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
