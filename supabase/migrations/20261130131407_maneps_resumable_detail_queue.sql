@@ -45,6 +45,83 @@ revoke all on table public.procurement_source_jobs from public, anon, authentica
 grant select, insert, update on table public.procurement_source_jobs to service_role;
 
 
+
+create table public.procurement_source_scan_leases (
+  source_id uuid primary key references public.procurement_sources(id) on delete restrict,
+  lease_token uuid not null,
+  locked_until timestamptz not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.procurement_source_scan_leases enable row level security;
+revoke all on table public.procurement_source_scan_leases from public, anon, authenticated;
+grant select, insert, update on table public.procurement_source_scan_leases to service_role;
+
+create or replace function public.acquire_procurement_source_scan_lease(
+  p_source_key text,
+  p_lease_seconds integer default 1800
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $queue$
+declare source_uuid uuid;
+declare acquired_token uuid;
+begin
+  if p_source_key is null or length(btrim(p_source_key)) = 0 then
+    raise exception 'A source key is required';
+  end if;
+  if p_lease_seconds is null or p_lease_seconds < 60 or p_lease_seconds > 3600 then
+    raise exception 'Scan lease duration must be between 60 and 3600 seconds';
+  end if;
+
+  select id into source_uuid
+  from public.procurement_sources
+  where source_key = p_source_key and status = 'active';
+
+  if source_uuid is null then
+    raise exception 'Active procurement source not found';
+  end if;
+
+  insert into public.procurement_source_scan_leases as existing_lease (
+    source_id, lease_token, locked_until, updated_at
+  )
+  values (source_uuid, gen_random_uuid(), now() + make_interval(secs => p_lease_seconds), now())
+  on conflict (source_id) do update
+  set lease_token = gen_random_uuid(),
+      locked_until = now() + make_interval(secs => p_lease_seconds),
+      updated_at = now()
+  where existing_lease.locked_until <= now()
+  returning lease_token into acquired_token;
+
+  return acquired_token;
+end;
+$queue$;
+
+create or replace function public.release_procurement_source_scan_lease(
+  p_source_key text,
+  p_lease_token uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $queue$
+declare affected integer;
+begin
+  update public.procurement_source_scan_leases l
+  set locked_until = now(), updated_at = now()
+  from public.procurement_sources s
+  where s.id = l.source_id
+    and s.source_key = p_source_key
+    and l.lease_token = p_lease_token;
+
+  get diagnostics affected = row_count;
+  return affected = 1;
+end;
+$queue$;
+
 create or replace function public.enqueue_procurement_source_jobs(
   p_source_key text,
   p_items jsonb
@@ -231,10 +308,14 @@ begin
 end;
 $queue$;
 
+revoke all on function public.acquire_procurement_source_scan_lease(text, integer) from public, anon, authenticated;
+revoke all on function public.release_procurement_source_scan_lease(text, uuid) from public, anon, authenticated;
 revoke all on function public.enqueue_procurement_source_jobs(text, jsonb) from public, anon, authenticated;
 revoke all on function public.claim_procurement_source_jobs(text, integer, integer) from public, anon, authenticated;
 revoke all on function public.complete_procurement_source_job(uuid, uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.fail_procurement_source_job(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.acquire_procurement_source_scan_lease(text, integer) to service_role;
+grant execute on function public.release_procurement_source_scan_lease(text, uuid) to service_role;
 grant execute on function public.enqueue_procurement_source_jobs(text, jsonb) to service_role;
 grant execute on function public.claim_procurement_source_jobs(text, integer, integer) to service_role;
 grant execute on function public.complete_procurement_source_job(uuid, uuid, jsonb) to service_role;
