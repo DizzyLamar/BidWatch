@@ -2,6 +2,13 @@
 -- Additive only: this migration does not enqueue or process existing notices.
 begin;
 
+-- The queue requires the MANePS source identity even before the legacy
+-- Phase 2B backfill is run. Keep the registry definition aligned with the
+-- existing discovery adapter; never overwrite an existing registry row.
+insert into public.procurement_sources (source_key, name, base_url, adapter_key, status)
+values ('maneps', 'MANePS procurement notices', 'https://maneps.mw/procurement-notice', 'maneps', 'active')
+on conflict (source_key) do nothing;
+
 create table public.procurement_source_jobs (
   id uuid primary key default gen_random_uuid(),
   source_id uuid not null references public.procurement_sources(id) on delete restrict,
