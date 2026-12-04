@@ -40,11 +40,11 @@ create table public.procurement_source_jobs (
 );
 
 create index procurement_source_jobs_pending_idx
-  on public.procurement_source_jobs (next_attempt_at, created_at)
+  on public.procurement_source_jobs (source_id, next_attempt_at, created_at)
   where status = 'pending';
 
 create index procurement_source_jobs_expired_lease_idx
-  on public.procurement_source_jobs (locked_until)
+  on public.procurement_source_jobs (source_id, locked_until)
   where status = 'processing';
 
 alter table public.procurement_source_jobs enable row level security;
