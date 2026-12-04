@@ -3,12 +3,13 @@ import { readPagedLegacyInventory } from './legacy-opportunity-inventory';
 import { db, router, json, error, requireAuth, supabaseAdmin, withDatabaseScope, getDatabaseScope, type RouterContext } from './runtime';
 import { requireOrganisation } from './tenancy';
 import { storageService } from './storage';
-import { discoverPlatformOpportunities, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
+import { discoverPlatformOpportunities, processManepsDetailQueue, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
 import { verifyOpportunity } from './opportunity-verification';
 import { createTenantOpportunityLifecycleService, type TenantOpportunityClassification, type TenantLifecycleState } from './tenant-opportunity-lifecycle';
 import { procurementReadRepository, type OpportunityState } from './procurement-repository';
 import { runOrganisationTasks } from './scheduled-jobs';
 import { buildOpportunityShadowComparison } from './opportunity-shadow';
+import { manepsJobQueue } from './maneps-job-queue';
 
 const now = () => new Date().toISOString();
 
@@ -397,39 +398,75 @@ async function listActiveOrganisations() {
   return data || [];
 }
 
+async function withManepsScanLease<T>(
+  work: () => Promise<T>,
+): Promise<{ skipped: true } | { skipped: false; value: T }> {
+  let leaseToken: string | null;
+  try {
+    leaseToken = await manepsJobQueue.acquireScanLease(3600);
+  } catch {
+    // Before the queue migration is installed, discovery uses its explicitly
+    // incomplete legacy fallback. Do not block the existing feed.
+    return { skipped: false, value: await work() };
+  }
+  if (!leaseToken) return { skipped: true };
+
+  try {
+    return { skipped: false, value: await work() };
+  } finally {
+    try { await manepsJobQueue.releaseScanLease(leaseToken); } catch { /* Expiry is the recovery path. */ }
+  }
+}
+
 export async function procurementDiscoveryHandler(_event: unknown) {
-  const organisations = await listActiveOrganisations();
-  const sources = await discoverPlatformOpportunities();
-  // Fetch each public source once, then persist the same observation snapshot
-  // independently inside every active organisation's database scope.
-  const outcome = await runOrganisationTasks(organisations, async organisation => {
-    await withDatabaseScope({
-      kind: 'organisation',
-      organisationId: organisation.id,
-      legacyStorage: organisation.slug === 'legacy-bidwatch-workspace',
-    }, async () => {
-      await persistOpportunityUpdates(sources, 'scheduled', { recordSourceRuns: false });
+  const execution = await withManepsScanLease(async () => {
+    const organisations = await listActiveOrganisations();
+    const sources = await discoverPlatformOpportunities();
+    // Fetch each public source once, then persist the same observation snapshot
+    // independently inside every active organisation's database scope.
+    const outcome = await runOrganisationTasks(organisations, async organisation => {
+      await withDatabaseScope({
+        kind: 'organisation',
+        organisationId: organisation.id,
+        legacyStorage: organisation.slug === 'legacy-bidwatch-workspace',
+      }, async () => {
+        await persistOpportunityUpdates(sources, 'scheduled', { recordSourceRuns: false });
+      });
     });
-  });
-  const processed = outcome.processed.length;
-  const failures = outcome.failures;
+    const processed = outcome.processed.length;
+    const failures = outcome.failures;
 
-  // Source-run telemetry is deliberately global and recorded once per scan,
-  // not once for every tenant receiving the discovered opportunities.
-  await withDatabaseScope({ kind: 'global' }, async () => {
-    for (const source of sources) {
-      const { notices: _notices, ...summary } = source;
-      await db.add('opportunity_source_runs', [{ ...summary, scanType: 'scheduled' }]);
-    }
+    // Source-run telemetry is deliberately global and recorded once per scan,
+    // not once for every tenant receiving the discovered opportunities.
+    await withDatabaseScope({ kind: 'global' }, async () => {
+      for (const source of sources) {
+        const { notices: _notices, ...summary } = source;
+        await db.add('opportunity_source_runs', [{ ...summary, scanType: 'scheduled' }]);
+      }
+    });
+
+    return {
+      statusCode: failures.length ? 500 : 200,
+      scannedAt: now(),
+      organisationsProcessed: processed,
+      organisationsFailed: failures.length,
+      failures,
+      sources: sources.map(({ notices: _notices, ...summary }) => summary),
+    };
   });
 
+  if (execution.skipped) {
+    return { statusCode: 200, skipped: true, reason: 'Another MANePS discovery run currently holds the source lease.' };
+  }
+  return execution.value;
+}
+
+export async function manepsDetailWorkerHandler(_event: unknown) {
+  const result = await processManepsDetailQueue(10);
   return {
-    statusCode: failures.length ? 500 : 200,
-    scannedAt: now(),
-    organisationsProcessed: processed,
-    organisationsFailed: failures.length,
-    failures,
-    sources: sources.map(({ notices: _notices, ...summary }) => summary),
+    statusCode: result.leaseLost ? 207 : 200,
+    ...result,
+    checkedAt: now(),
   };
 }
 
@@ -512,6 +549,7 @@ function isLocalShadowComparisonEnabled(): boolean {
 export const handler = router({
   'POST /api/internal/reminders': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await reminderHandler(ctx); return json(result, result.statusCode); }],
   'POST /api/internal/opportunity-scan': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await procurementDiscoveryHandler(ctx); return json(result, result.statusCode); }],
+  'POST /api/internal/maneps-detail-worker': [async ctx => { if (!validCronSecret(ctx)) return error('Forbidden.', 403); }, async ctx => { const result = await manepsDetailWorkerHandler(ctx); return json(result, result.statusCode); }],
   'GET /api/organisations': [requireAuth(), async ctx => json({ organisations: await listUserOrganisations(ctx) })],
   'GET /api/invitations': [requireAuth(), async ctx => {
     if (!ctx.user || !supabaseAdmin) return error('Authentication context is unavailable.', 503);
@@ -792,7 +830,19 @@ export const handler = router({
   }],
   'GET /api/opportunities/:id/changes': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const opportunity = await getById<Record<string, unknown>>('opportunity_updates', ctx.params.id); if (!opportunity) return error('Opportunity not found.', 404); const changes = await listAll<Record<string, unknown>>('opportunity_changes'); return json({ changes: changes.filter(x => x.opportunityUpdateId === opportunity.id).sort((a,b) => new Date(String(b.detectedAt)).getTime() - new Date(String(a.detectedAt)).getTime()).slice(0, 50) }); }],
   'GET /api/opportunities/:id': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const opportunity = await verifyOpportunity(ctx.params.id); if (!opportunity) return error('Opportunity not found.', 404); return json({ opportunity }); }],
-  'POST /api/opportunities/scan': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { if (!rateLimit(`scan:${ctx.user!.userId}`, RATE_LIMITS.scan)) return error('Source scanning is temporarily rate-limited. Try again in a few minutes.', 429); const sources = await discoverPlatformOpportunities(); await persistOpportunityUpdates(sources); const persisted = await listOpportunityUpdates(120); const missingDeadlines = persisted.filter(item => !item.deadline && item.state !== 'dismissed').slice(0, 30); for (const item of missingDeadlines) await verifyOpportunity(item.id); return json({ scannedAt: now(), sources }); }],
+  'POST /api/opportunities/scan': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => {
+    if (!rateLimit(`scan:${ctx.user!.userId}`, RATE_LIMITS.scan)) return error('Source scanning is temporarily rate-limited. Try again in a few minutes.', 429);
+    const execution = await withManepsScanLease(async () => {
+      const sources = await discoverPlatformOpportunities();
+      await persistOpportunityUpdates(sources);
+      const persisted = await listOpportunityUpdates(120);
+      const missingDeadlines = persisted.filter(item => !item.deadline && item.state !== 'dismissed').slice(0, 30);
+      for (const item of missingDeadlines) await verifyOpportunity(item.id);
+      return { scannedAt: now(), sources };
+    });
+    if (execution.skipped) return error('A procurement discovery run is already in progress. Try again shortly.', 409);
+    return json(execution.value);
+  }],
   'POST /api/opportunities/import': [requireAuth(), requireOrganisation(),requirePermission('bids.create'), async ctx => { const u = await actor(ctx); const b = ctx.body as Record<string, unknown>; const title = text(b.title, 'title'); const organisation = text(b.organisation, 'organisation', 'Unknown organisation'); const deadline = text(b.deadline, 'deadline'); const url = text(b.url, 'url'); const category = text(b.category, 'category', 'Other'); const reference = text(b.reference, 'reference'); if (!title || !deadline || !validDeadline(deadline)) return error('A valid title and deadline are required to import an opportunity.', 400); if (!validUrl(url)) return error('Only http and https source URLs are allowed.', 400); const cats = await listAll<{ name: string; active: boolean }>('categories'); if (!cats.some(c => c.active && c.name === category)) return error('Category is not active.', 400); const existing = await listAll<Tender>('tenders'); const duplicate = existing.find(t => (reference && t.reference && t.reference.toLowerCase() === reference.toLowerCase()) || (url && t.url && t.url === url)); if (duplicate) return json({ duplicate: true, tender: duplicate }); const [id] = await db.add('tenders', [{ title, organisation, reference, description: text(b.description, 'description'), deadline, source: text(b.source, 'source'), url, category, status: 'New', assigneeId: '', submittedBy: u.id, submittedAt: now(), notes: text(b.notes, 'notes'), revision: 1 }]); if (!id) return error('Could not import opportunity.', 500); const opportunityUpdateId = text(b.opportunityUpdateId, 'reference'); if (opportunityUpdateId) { const update = await getById<Record<string, unknown>>('opportunity_updates', opportunityUpdateId); if (update) await db.update('opportunity_updates', [{ id: update.id, record: { ...update, state: 'imported', importedTenderId: id, lastSeenAt: now() } }]); } await tenderLog(id, ctx, 'imported an opportunity', text(b.source, 'source')); return json({ duplicate: false, tender: await getById<Tender>('tenders', id) }, 201); }],
   'GET /api/kpis': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); return json({ kpis: await buildKpis(ctx, u) }); }],
   'GET /api/tenders': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => json({ tenders: (await listAll<Tender>('tenders')).map(t => ({ ...t, revision: Number(t.revision || 1) })) })],

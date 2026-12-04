@@ -1,4 +1,5 @@
 import { db } from './runtime';
+import { manepsJobQueue } from './maneps-job-queue';
 
 export const OPPORTUNITY_SOURCES = [
   { id: 'maneps', name: 'MANePS procurement notices', url: 'https://maneps.mw/procurement-notice', kind: 'api' as const },
@@ -60,6 +61,7 @@ export type OpportunitySourceResult = {
   parsedCount: number;
   relevantCount: number;
   failedCount: number;
+  snapshotComplete?: boolean;
   durationMs: number;
   checkedAt: string;
   message: string;
@@ -576,44 +578,156 @@ function extractOcdsCandidates(payload: unknown): Array<Record<string, unknown>>
   walk(payload); return candidates;
 }
 
+async function scanManepsLegacyIncomplete(
+  source: typeof OPPORTUNITY_SOURCES[number],
+  started: number,
+  apiBase: string,
+): Promise<OpportunitySourceResult> {
+  const index = await fetchJson(apiBase + '/get-records', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ skip: 0, take: 250 }),
+  });
+  const items: Array<Record<string, unknown>> = Array.isArray(index?.items) ? index.items as Array<Record<string, unknown>> : [];
+  const detailResults = await Promise.all(items.slice(0, 120).map(async item => {
+    const ocid = text(item?.ocid);
+    if (!ocid) return { payload: null, failed: true };
+    try {
+      return { payload: await fetchJson(apiBase + '/record-package/' + encodeURIComponent(ocid)), failed: false };
+    } catch {
+      try {
+        return { payload: await fetchJson(apiBase + '/release-package/' + encodeURIComponent(ocid)), failed: false };
+      } catch {
+        return { payload: null, failed: true };
+      }
+    }
+  }));
+  const parsedDetails = detailResults.filter(item => item.payload !== null);
+  const failedDetails = detailResults.filter(item => item.failed).length;
+  const notices = parsedDetails.flatMap(item =>
+    extractOcdsCandidates(item.payload)
+      .map(candidate => normalizeCandidate(candidate, source.id, source.name, source.url, text(candidate.reference)))
+      .filter((item): item is Opportunity => Boolean(item))
+  );
+  const unique = new Map<string, Opportunity>();
+  for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
+  return {
+    ...sourceResult(
+      source, started, items.length, parsedDetails.length, Array.from(unique.values()), failedDetails,
+      'MANePS fallback returned ' + items.length + ' index records and parsed ' + parsedDetails.length +
+      ' details. The resumable queue is unavailable, so this is not a complete source snapshot.',
+      'ok', 'public-ocds-api'
+    ),
+    snapshotComplete: false,
+  };
+}
+
 async function scanManeps(): Promise<OpportunitySourceResult> {
   const source = OPPORTUNITY_SOURCES.find(item => item.id === 'maneps')!;
   const started = Date.now();
   const apiBase = 'https://maneps.mw/rms/api/ocds';
+  const pageSize = 1000;
+  const maxPages = 100;
   try {
-    const index = await fetchJson(apiBase + '/get-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ skip: 0, take: 250 }) });
-    const items: Array<Record<string, unknown>> = Array.isArray(index?.items) ? index.items as Array<Record<string, unknown>> : [];
-    const detailResults = await Promise.all(items.slice(0, 120).map(async item => {
-      const ocid = text(item?.ocid);
-      if (!ocid) return { payload: null, failed: true };
-      try {
-        return { payload: await fetchJson(apiBase + '/record-package/' + encodeURIComponent(ocid)), failed: false };
-      } catch {
-        try {
-          return { payload: await fetchJson(apiBase + '/release-package/' + encodeURIComponent(ocid)), failed: false };
-        } catch {
-          return { payload: null, failed: true };
-        }
+    const indexed = new Map<string, Record<string, unknown>>();
+    let indexComplete = false;
+    let invalidIndexRecords = 0;
+
+    for (let pageNumber = 0; pageNumber < maxPages; pageNumber += 1) {
+      const page = await fetchJson(apiBase + '/get-records', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ skip: pageNumber * pageSize, take: pageSize }),
+      });
+      if (!Array.isArray(page?.items)) throw new Error('MANePS index page did not contain an items array.');
+      const items = page.items as Array<Record<string, unknown>>;
+      for (const item of items) {
+        const ocid = text(item?.ocid);
+        if (!ocid) { invalidIndexRecords += 1; continue; }
+        indexed.set(ocid, item);
       }
-    }));
-    const parsedDetails = detailResults.filter(item => item.payload !== null);
-    const failedDetails = detailResults.filter(item => item.failed).length;
-    const notices = parsedDetails.flatMap(item =>
-      extractOcdsCandidates(item.payload)
+      if (items.length < pageSize) {
+        indexComplete = true;
+        break;
+      }
+    }
+
+    const indexRecords = Array.from(indexed.values());
+    await manepsJobQueue.enqueueIndexRecords(indexRecords);
+
+    const externalIds = Array.from(indexed.keys());
+    const jobs = await manepsJobQueue.listJobs(externalIds);
+    const byExternalId = new Map(jobs.map(job => [job.external_id, job]));
+    const completed = externalIds
+      .map(id => byExternalId.get(id))
+      .filter((job): job is NonNullable<typeof job> => Boolean(job && job.status === 'completed' && job.detail_payload));
+    const failedJobs = jobs.filter(job => job.status === 'dead').length;
+    const allDetailsComplete = externalIds.length === jobs.length
+      && externalIds.every(id => byExternalId.get(id)?.status === 'completed');
+    const snapshotComplete = indexComplete && invalidIndexRecords === 0 && allDetailsComplete;
+    const notices = completed.flatMap(job =>
+      extractOcdsCandidates(job.detail_payload)
         .map(candidate => normalizeCandidate(candidate, source.id, source.name, source.url, text(candidate.reference)))
         .filter((item): item is Opportunity => Boolean(item))
     );
     const unique = new Map<string, Opportunity>();
     for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
-    return sourceResult(
-      source, started, items.length, parsedDetails.length, Array.from(unique.values()).slice(0, 100), failedDetails,
-      'MANePS OCDS API returned ' + items.length + ' index records; parsed ' + parsedDetails.length +
-      ' detail records; ' + unique.size + ' matched the technology classifier.',
-      'ok', 'public-ocds-api'
-    );
+
+    return {
+      ...sourceResult(
+        source, started, externalIds.length, completed.length, Array.from(unique.values()),
+        failedJobs + invalidIndexRecords,
+        'MANePS index contains ' + externalIds.length + ' unique records; ' + completed.length +
+        ' detail packages are complete. ' +
+        (snapshotComplete ? 'The source snapshot is complete.' : 'The source snapshot is incomplete; prior notices will be retained.'),
+        'ok', 'public-ocds-api'
+      ),
+      snapshotComplete,
+    };
   } catch {
-    return sourceResult(source, started, 0, 0, [], 1, 'MANePS public OCDS endpoint could not be reached. BidWatch did not use a supplier login or browser session.', 'error', 'public-ocds-api');
+    try {
+      const fallback = await scanManepsLegacyIncomplete(source, started, apiBase);
+      return {
+        ...fallback,
+        message: fallback.message + ' Queue processing failed; no MANePS missing-record reconciliation was performed.',
+      };
+    } catch {
+      return {
+        ...sourceResult(source, started, 0, 0, [], 1,
+          'MANePS public OCDS endpoint or resumable queue could not be reached. BidWatch did not use a supplier login or browser session.',
+          'error', 'public-ocds-api'),
+        snapshotComplete: false,
+      };
+    }
   }
+}
+
+export async function processManepsDetailQueue(limit = 10) {
+  const apiBase = 'https://maneps.mw/rms/api/ocds';
+  const claimed = await manepsJobQueue.claim(limit, 180);
+  let completed = 0;
+  let failed = 0;
+  let leaseLost = 0;
+
+  await Promise.all(claimed.map(async job => {
+    try {
+      let payload: Record<string, unknown>;
+      try {
+        payload = await fetchJson(apiBase + '/record-package/' + encodeURIComponent(job.external_id));
+      } catch {
+        payload = await fetchJson(apiBase + '/release-package/' + encodeURIComponent(job.external_id));
+      }
+      if (await manepsJobQueue.complete(job, payload)) completed += 1;
+      else leaseLost += 1;
+    } catch {
+      try {
+        if (await manepsJobQueue.fail(job, 'MANePS detail endpoint could not return a usable record package.')) failed += 1;
+        else leaseLost += 1;
+      } catch {
+        leaseLost += 1;
+      }
+    }
+  }));
+
+  return { claimed: claimed.length, completed, failed, leaseLost };
 }
 
 export async function discoverPlatformOpportunities() {
@@ -634,6 +748,12 @@ function normalizeIdentityPart(value: unknown) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ');
+}
+
+export function canMarkSourceRecordsMissing(
+  result: Pick<OpportunitySourceResult, 'status' | 'snapshotComplete'>,
+): boolean {
+  return result.status === 'ok' && result.snapshotComplete !== false;
 }
 
 function updateKey(item: Opportunity) {
@@ -711,7 +831,7 @@ export async function persistOpportunityUpdates(
     // a successful scan, retain it for history but mark it as no longer seen.
     // Never delete or dismiss it automatically: a source can temporarily omit
     // records, and the bid history must remain auditable.
-    if (result.status === 'ok') {
+    if (canMarkSourceRecordsMissing(result)) {
       for (const current of existing.items.filter(item => item.sourceId === result.sourceId)) {
         const key = updateKey(current);
         if (seenKeys.has(key)) continue;
