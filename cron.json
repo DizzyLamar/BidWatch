@@ -10,5 +10,11 @@
     "cron": "0 7 * * *",
     "handler": "reminderHandler",
     "timezone": "Africa/Blantyre"
+  },
+  {
+    "name": "maneps-detail-worker",
+    "cron": "*/5 * * * *",
+    "handler": "manepsDetailWorkerHandler",
+    "timezone": "Africa/Blantyre"
   }
 ]
