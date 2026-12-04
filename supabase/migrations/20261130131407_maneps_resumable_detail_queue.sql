@@ -44,6 +44,76 @@ alter table public.procurement_source_jobs enable row level security;
 revoke all on table public.procurement_source_jobs from public, anon, authenticated;
 grant select, insert, update on table public.procurement_source_jobs to service_role;
 
+
+create or replace function public.enqueue_procurement_source_jobs(
+  p_source_key text,
+  p_items jsonb
+)
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $
+declare source_uuid uuid;
+declare affected integer;
+begin
+  if p_source_key is null or length(btrim(p_source_key)) = 0 then
+    raise exception 'A source key is required';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception 'Items must be a JSON array';
+  end if;
+  if jsonb_array_length(p_items) > 5000 then
+    raise exception 'A single enqueue batch cannot exceed 5000 items';
+  end if;
+
+  select id into source_uuid
+  from public.procurement_sources
+  where source_key = p_source_key and status = 'active';
+
+  if source_uuid is null then
+    raise exception 'Active procurement source not found';
+  end if;
+
+  insert into public.procurement_source_jobs (
+    source_id, external_id, index_payload, index_hash
+  )
+  select source_uuid,
+         btrim(item->>'external_id'),
+         item->'index_payload',
+         btrim(item->>'index_hash')
+  from jsonb_array_elements(p_items) as item
+  where jsonb_typeof(item) = 'object'
+    and nullif(btrim(item->>'external_id'), '') is not null
+    and nullif(btrim(item->>'index_hash'), '') is not null
+    and jsonb_typeof(item->'index_payload') = 'object'
+  on conflict (source_id, external_id) do update
+  set index_payload = excluded.index_payload,
+      index_hash = excluded.index_hash,
+      status = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                    then 'pending' else public.procurement_source_jobs.status end,
+      attempts = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                      then 0 else public.procurement_source_jobs.attempts end,
+      next_attempt_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                             then now() else public.procurement_source_jobs.next_attempt_at end,
+      lease_token = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                         then null else public.procurement_source_jobs.lease_token end,
+      locked_until = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                          then null else public.procurement_source_jobs.locked_until end,
+      detail_payload = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                            then null else public.procurement_source_jobs.detail_payload end,
+      last_error = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                        then null else public.procurement_source_jobs.last_error end,
+      fetched_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                        then null else public.procurement_source_jobs.fetched_at end,
+      updated_at = case when public.procurement_source_jobs.index_hash <> excluded.index_hash
+                        then now() else public.procurement_source_jobs.updated_at end;
+
+  get diagnostics affected = row_count;
+  return affected;
+end;
+$;
+
 create or replace function public.claim_procurement_source_jobs(
   p_source_key text,
   p_limit integer default 25,
@@ -55,6 +125,11 @@ security definer
 set search_path = pg_catalog, public
 as $$
 begin
+  update public.procurement_source_jobs
+  set status = 'dead', lease_token = null, locked_until = null,
+      last_error = coalesce(last_error, 'Worker lease expired after maximum attempts'), updated_at = now()
+  where status = 'processing' and locked_until <= now() and attempts >= max_attempts;
+
   if p_source_key is null or length(btrim(p_source_key)) = 0 then
     raise exception 'A source key is required';
   end if;
@@ -156,9 +231,11 @@ begin
 end;
 $$;
 
+revoke all on function public.enqueue_procurement_source_jobs(text, jsonb) from public, anon, authenticated;
 revoke all on function public.claim_procurement_source_jobs(text, integer, integer) from public, anon, authenticated;
 revoke all on function public.complete_procurement_source_job(uuid, uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.fail_procurement_source_job(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.enqueue_procurement_source_jobs(text, jsonb) to service_role;
 grant execute on function public.claim_procurement_source_jobs(text, integer, integer) to service_role;
 grant execute on function public.complete_procurement_source_job(uuid, uuid, jsonb) to service_role;
 grant execute on function public.fail_procurement_source_job(uuid, uuid, text) to service_role;
