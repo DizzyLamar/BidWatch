@@ -69,6 +69,20 @@ test('completion and failure are fenced by the exact lease token', async () => {
   assert.equal(client.calls[1].args.p_safe_error, 'upstream unavailable');
 });
 
+
+test('scan lease acquisition is bounded and release is token-scoped', async () => {
+  const client = mockClient((name, args) => {
+    if (name === 'acquire_procurement_source_scan_lease') return 'scan-lease';
+    assert.equal(name, 'release_procurement_source_scan_lease');
+    assert.equal(args.p_lease_token, 'scan-lease');
+    return true;
+  });
+  const queue = createManepsJobQueue(client);
+  assert.equal(await queue.acquireScanLease(900), 'scan-lease');
+  assert.equal(await queue.releaseScanLease('scan-lease'), true);
+  await assert.rejects(() => queue.acquireScanLease(30), /Scan lease duration/);
+});
+
 test('missing Supabase client fails closed', async () => {
   const queue = createManepsJobQueue(null);
   await assert.rejects(() => queue.claim(), /Supabase is not configured/);
