@@ -1,0 +1,113 @@
+import { createHash } from 'node:crypto';
+import { supabaseAdmin } from './runtime';
+
+export type ManepsIndexRecord = Record<string, unknown> & { ocid?: unknown };
+export type ManepsJob = {
+  id: string;
+  external_id: string;
+  index_payload: Record<string, unknown>;
+  index_hash: string;
+  status: 'pending' | 'processing' | 'completed' | 'dead';
+  attempts: number;
+  max_attempts: number;
+  lease_token: string | null;
+  locked_until: string | null;
+  detail_payload: Record<string, unknown> | null;
+};
+
+export type ClaimedManepsJob = ManepsJob & { lease_token: string; locked_until: string };
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    const object = value as Record<string, unknown>;
+    return '{' + Object.keys(object).sort().map(key => JSON.stringify(key) + ':' + canonicalJson(object[key])).join(',') + '}';
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function indexIdentity(record: ManepsIndexRecord): string {
+  return typeof record.ocid === 'string' ? record.ocid.trim() : '';
+}
+
+function assertRpcResult<T>(result: { data: T; error: { message: string } | null }, action: string): T {
+  if (result.error) throw new Error(action + ': ' + result.error.message);
+  return result.data;
+}
+
+export function createManepsJobQueue(client: any) {
+  function database() {
+    if (!client) throw new Error('Supabase is not configured.');
+    return client;
+  }
+
+  return {
+    async enqueueIndexRecords(records: ManepsIndexRecord[]): Promise<number> {
+      const unique = new Map<string, ManepsIndexRecord>();
+      for (const record of records) {
+        const externalId = indexIdentity(record);
+        if (externalId) unique.set(externalId, record);
+      }
+      const items = Array.from(unique, ([external_id, index_payload]) => ({
+        external_id,
+        index_payload,
+        index_hash: createHash('sha256').update(canonicalJson(index_payload)).digest('hex'),
+      }));
+      let changed = 0;
+      for (let offset = 0; offset < items.length; offset += 500) {
+        const batch = items.slice(offset, offset + 500);
+        const data = assertRpcResult<number>(
+          await database().rpc('enqueue_procurement_source_jobs', {
+            p_source_key: 'maneps',
+            p_items: batch,
+          }),
+          'Could not enqueue MANePS detail jobs',
+        );
+        changed += Number(data || 0);
+      }
+      return changed;
+    },
+
+    async claim(limit = 25, leaseSeconds = 180): Promise<ClaimedManepsJob[]> {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Claim limit must be between 1 and 100.');
+      if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error('Lease duration must be between 30 and 900 seconds.');
+      const data = assertRpcResult<ManepsJob[]>(
+        await database().rpc('claim_procurement_source_jobs', {
+          p_source_key: 'maneps',
+          p_limit: limit,
+          p_lease_seconds: leaseSeconds,
+        }),
+        'Could not claim MANePS detail jobs',
+      );
+      return (data || []).filter(job => job.status === 'processing' && Boolean(job.lease_token && job.locked_until)) as ClaimedManepsJob[];
+    },
+
+    async complete(job: ClaimedManepsJob, detailPayload: Record<string, unknown>): Promise<boolean> {
+      if (!job.lease_token) throw new Error('A current job lease is required.');
+      const data = assertRpcResult<boolean>(
+        await database().rpc('complete_procurement_source_job', {
+          p_job_id: job.id,
+          p_lease_token: job.lease_token,
+          p_detail_payload: detailPayload,
+        }),
+        'Could not complete MANePS detail job',
+      );
+      return data === true;
+    },
+
+    async fail(job: ClaimedManepsJob, safeError: string): Promise<boolean> {
+      if (!job.lease_token) throw new Error('A current job lease is required.');
+      const data = assertRpcResult<boolean>(
+        await database().rpc('fail_procurement_source_job', {
+          p_job_id: job.id,
+          p_lease_token: job.lease_token,
+          p_safe_error: safeError.slice(0, 1000),
+        }),
+        'Could not record MANePS detail job failure',
+      );
+      return data === true;
+    },
+  };
+}
+
+export const manepsJobQueue = createManepsJobQueue(supabaseAdmin);
