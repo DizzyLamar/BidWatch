@@ -630,7 +630,6 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
   try {
     const indexed = new Map<string, Record<string, unknown>>();
     let indexComplete = false;
-    let indexFailed = false;
     let invalidIndexRecords = 0;
 
     for (let pageNumber = 0; pageNumber < maxPages; pageNumber += 1) {
@@ -654,28 +653,6 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
     const indexRecords = Array.from(indexed.values());
     await manepsJobQueue.enqueueIndexRecords(indexRecords);
 
-    // Drain a bounded amount of work per scan. Remaining records stay queued
-    // for the next scheduled run; they are never treated as absent notices.
-    let processedJobs = 0;
-    for (let batchNumber = 0; batchNumber < 4; batchNumber += 1) {
-      const claimed = await manepsJobQueue.claim(10, 180);
-      if (!claimed.length) break;
-      await Promise.all(claimed.map(async job => {
-        try {
-          let payload: Record<string, unknown>;
-          try {
-            payload = await fetchJson(apiBase + '/record-package/' + encodeURIComponent(job.external_id));
-          } catch {
-            payload = await fetchJson(apiBase + '/release-package/' + encodeURIComponent(job.external_id));
-          }
-          const saved = await manepsJobQueue.complete(job, payload);
-          if (saved) processedJobs += 1;
-        } catch {
-          await manepsJobQueue.fail(job, 'MANePS detail endpoint could not return a usable record package.');
-        }
-      }));
-    }
-
     const externalIds = Array.from(indexed.keys());
     const jobs = await manepsJobQueue.listJobs(externalIds);
     const byExternalId = new Map(jobs.map(job => [job.external_id, job]));
@@ -697,9 +674,9 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
     return {
       ...sourceResult(
         source, started, externalIds.length, completed.length, Array.from(unique.values()),
-        failedJobs + invalidIndexRecords + (indexFailed ? 1 : 0),
+        failedJobs + invalidIndexRecords,
         'MANePS index contains ' + externalIds.length + ' unique records; ' + completed.length +
-        ' detail packages are complete; ' + processedJobs + ' jobs were processed in this run. ' +
+        ' detail packages are complete. ' +
         (snapshotComplete ? 'The source snapshot is complete.' : 'The source snapshot is incomplete; prior notices will be retained.'),
         'ok', 'public-ocds-api'
       ),
@@ -721,6 +698,36 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
       };
     }
   }
+}
+
+export async function processManepsDetailQueue(limit = 10) {
+  const apiBase = 'https://maneps.mw/rms/api/ocds';
+  const claimed = await manepsJobQueue.claim(limit, 180);
+  let completed = 0;
+  let failed = 0;
+  let leaseLost = 0;
+
+  await Promise.all(claimed.map(async job => {
+    try {
+      let payload: Record<string, unknown>;
+      try {
+        payload = await fetchJson(apiBase + '/record-package/' + encodeURIComponent(job.external_id));
+      } catch {
+        payload = await fetchJson(apiBase + '/release-package/' + encodeURIComponent(job.external_id));
+      }
+      if (await manepsJobQueue.complete(job, payload)) completed += 1;
+      else leaseLost += 1;
+    } catch {
+      try {
+        if (await manepsJobQueue.fail(job, 'MANePS detail endpoint could not return a usable record package.')) failed += 1;
+        else leaseLost += 1;
+      } catch {
+        leaseLost += 1;
+      }
+    }
+  }));
+
+  return { claimed: claimed.length, completed, failed, leaseLost };
 }
 
 export async function discoverPlatformOpportunities() {
