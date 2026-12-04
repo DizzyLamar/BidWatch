@@ -42,6 +42,32 @@ export function createManepsJobQueue(client: any) {
   }
 
   return {
+
+    async acquireScanLease(leaseSeconds = 1800): Promise<string | null> {
+      if (!Number.isInteger(leaseSeconds) || leaseSeconds < 60 || leaseSeconds > 3600) {
+        throw new Error('Scan lease duration must be between 60 and 3600 seconds.');
+      }
+      const data = assertRpcResult<string | null>(
+        await database().rpc('acquire_procurement_source_scan_lease', {
+          p_source_key: 'maneps',
+          p_lease_seconds: leaseSeconds,
+        }),
+        'Could not acquire MANePS scan lease',
+      );
+      return typeof data === 'string' ? data : null;
+    },
+
+    async releaseScanLease(leaseToken: string): Promise<boolean> {
+      const data = assertRpcResult<boolean>(
+        await database().rpc('release_procurement_source_scan_lease', {
+          p_source_key: 'maneps',
+          p_lease_token: leaseToken,
+        }),
+        'Could not release MANePS scan lease',
+      );
+      return data === true;
+    },
+
     async enqueueIndexRecords(records: ManepsIndexRecord[]): Promise<number> {
       const unique = new Map<string, ManepsIndexRecord>();
       for (const record of records) {
