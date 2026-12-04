@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createManepsJobQueue, type ClaimedManepsJob } from '../backend/maneps-job-queue';
+import { canMarkSourceRecordsMissing } from '../backend/opportunity-discovery';
 
 function mockClient(handler: (name: string, args: Record<string, unknown>) => unknown) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -12,6 +13,13 @@ function mockClient(handler: (name: string, args: Record<string, unknown>) => un
     },
   };
 }
+
+test('incomplete MANePS snapshots never mark prior notices missing', () => {
+  assert.equal(canMarkSourceRecordsMissing({ status: 'ok', snapshotComplete: false }), false);
+  assert.equal(canMarkSourceRecordsMissing({ status: 'error', snapshotComplete: true }), false);
+  assert.equal(canMarkSourceRecordsMissing({ status: 'ok', snapshotComplete: true }), true);
+  assert.equal(canMarkSourceRecordsMissing({ status: 'ok' }), true);
+});
 
 test('enqueue deduplicates OCIDs and hashes index payload deterministically', async () => {
   const client = mockClient((name, args) => {
