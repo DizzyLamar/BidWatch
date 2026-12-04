@@ -53,7 +53,7 @@ returns integer
 language plpgsql
 security definer
 set search_path = pg_catalog, public
-as $
+as $queue$
 declare source_uuid uuid;
 declare affected integer;
 begin
