@@ -73,8 +73,9 @@ language plpgsql
 security definer
 set search_path = pg_catalog, public
 as $queue$
-declare source_uuid uuid;
-declare acquired_token uuid;
+declare
+  source_uuid uuid;
+  acquired_token uuid;
 begin
   if p_source_key is null or length(btrim(p_source_key)) = 0 then
     raise exception 'A source key is required';
@@ -138,8 +139,9 @@ language plpgsql
 security definer
 set search_path = pg_catalog, public
 as $queue$
-declare source_uuid uuid;
-declare affected integer;
+declare
+  source_uuid uuid;
+  affected integer;
 begin
   if p_source_key is null or length(btrim(p_source_key)) = 0 then
     raise exception 'A source key is required';
