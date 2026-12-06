@@ -39,6 +39,17 @@ test('enqueue deduplicates OCIDs and hashes index payload deterministically', as
   assert.equal(payload[0].index_hash.length, 64);
 });
 
+test('empty enqueue still verifies that the durable queue is installed', async () => {
+  const client = mockClient((name, args) => {
+    assert.equal(name, 'enqueue_procurement_source_jobs');
+    assert.deepEqual(args.p_items, []);
+    return 0;
+  });
+  const queue = createManepsJobQueue(client);
+  assert.equal(await queue.enqueueIndexRecords([]), 0);
+  assert.equal(client.calls.length, 1);
+});
+
 test('enqueue splits large input into bounded batches', async () => {
   const client = mockClient((_name, args) => (args.p_items as unknown[]).length);
   const queue = createManepsJobQueue(client);
