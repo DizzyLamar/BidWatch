@@ -667,6 +667,58 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         method: 'POST',
       });
       assert.equal(replayResponse.status, 403, 'an accepted invitation must not be reusable');
+      async function createPendingInvite(label: string) {
+        const email = `bidwatch-${label}-${suffix}@example.test`;
+        const invite = await apiRequest(userA, orgA, '/api/admin/users', {
+          method: 'POST',
+          body: JSON.stringify({ email, name: 'Negative Invitation Test', roleId: ownerRole.id }),
+        });
+        assert.equal(invite.status, 201, await invite.text());
+        const { data: profile, error: profileError } = await admin.from('app_records')
+          .select('id,record').eq('table_name', 'users').contains('record', { email }).single();
+        assert.ifError(profileError);
+        assert.ok(profile?.record?.userId);
+        profileIds.push(profile.id);
+        const userId = String(profile.record.userId);
+        identities.push({ id: userId, email });
+        const { data: pending, error: pendingError } = await admin.from('organisation_members')
+          .select('id').eq('organisation_id', orgA).eq('user_id', userId).eq('status', 'invited').single();
+        assert.ifError(pendingError);
+        membershipIds.push(pending.id);
+        const password = `Bw!Integration-${randomUUID()}-9x`;
+        const { error: confirmError } = await admin.auth.admin.updateUserById(userId, {
+          email_confirm: true,
+          password,
+        });
+        assert.ifError(confirmError);
+        const { data: signedIn, error: signInError } = await anon.auth.signInWithPassword({ email, password });
+        assert.ifError(signInError);
+        assert.ok(signedIn.session?.access_token);
+        tokens.set(userId, signedIn.session.access_token);
+        return { email, userId, membershipId: pending.id, profileId: profile.id };
+      }
+
+      const expiredInvite = await createPendingInvite('expired');
+      const { error: expireError } = await admin.from('organisation_members')
+        .update({ created_at: new Date(Date.now() - 8 * 86400000).toISOString() })
+        .eq('id', expiredInvite.membershipId);
+      assert.ifError(expireError);
+      const expiredResponse = await apiRequest(expiredInvite.userId, undefined,
+        `/api/invitations/${expiredInvite.membershipId}/accept`, { method: 'POST' });
+      assert.equal(expiredResponse.status, 410, 'an invitation older than seven days must be rejected');
+
+      const mismatchedInvite = await createPendingInvite('mismatched');
+      const { data: mismatchedProfile, error: mismatchedProfileError } = await admin.from('app_records')
+        .select('record').eq('id', mismatchedInvite.profileId).single();
+      assert.ifError(mismatchedProfileError);
+      const { error: mismatchUpdateError } = await admin.from('app_records')
+        .update({ record: { ...mismatchedProfile.record, email: `different-${suffix}@example.test` } })
+        .eq('id', mismatchedInvite.profileId);
+      assert.ifError(mismatchUpdateError);
+      const mismatchedResponse = await apiRequest(mismatchedInvite.userId, undefined,
+        `/api/invitations/${mismatchedInvite.membershipId}/accept`, { method: 'POST' });
+      assert.equal(mismatchedResponse.status, 403, 'a verified email that differs from the invited profile must be rejected');
+
 
       const memberListResponse = await apiRequest(userA, orgA, '/api/admin/users');
       assert.equal(memberListResponse.status, 200);
