@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main, feature/self-service-onboarding-auth]
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
   push:
     branches: [main, 'phase-2c/**']
 
@@ -105,12 +106,20 @@ jobs:
         if: always()
         run: npx supabase stop
 
-  deploy:
-    name: Deploy to Render
+  schema-preflight:
+    name: Read-only production schema preflight
     needs: [verify, tenant-integration]
-    if: "github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'APPROVED DEPLOY: ')"
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'push' &&
+          startsWith(github.event.head_commit.message, 'APPROVED DEPLOY: ')
+        )
+      )
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 8
     steps:
       - name: Check Phase 2 production schema readiness
         uses: actions/checkout@v4
@@ -152,6 +161,14 @@ jobs:
             console.log("Phase 2 production schema readiness confirmed for " + report.target.releaseSha);
           '
 
+
+  deploy:
+    name: Deploy to Render
+    needs: [verify, tenant-integration, schema-preflight]
+    if: "github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'APPROVED DEPLOY: ')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
       - name: Trigger Render deploy
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
