@@ -234,6 +234,7 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
     'public.claim_procurement_source_jobs(text,integer,integer)',
     'public.complete_procurement_source_job(uuid,uuid,jsonb)',
     'public.fail_procurement_source_job(uuid,uuid,text)',
+    'public.reject_organisation_opportunity_event_mutation()',
   ]) assert.ok(sql.includes(signature), `missing function signature check: ${signature}`);
   for (const constraintName of constraintNames) assert.ok(sql.includes(constraintName), `missing constraint check: ${constraintName}`);
   assert.match(sql, /importedTenderScopeMismatch/);
