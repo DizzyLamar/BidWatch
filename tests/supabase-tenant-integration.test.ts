@@ -601,6 +601,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         .select('id,permissions').eq('organisation_id', orgA).single();
       assert.ifError(ownerRoleLookupError);
       assert.ok(ownerRole);
+      const ownerRoleId = ownerRole.id;
       const originalPermissions = ownerRole.permissions;
       t.after(async () => {
         const { error } = await admin.from('organisation_roles')
@@ -686,7 +687,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         const email = `bidwatch-${label}-${suffix}@example.test`;
         const invite = await apiRequest(userA, orgA, '/api/admin/users', {
           method: 'POST',
-          body: JSON.stringify({ email, name: 'Negative Invitation Test', roleId: ownerRole.id }),
+          body: JSON.stringify({ email, name: 'Negative Invitation Test', roleId: ownerRoleId }),
         });
         assert.equal(invite.status, 201, await invite.text());
         const { data: profile, error: profileError } = await admin.from('app_records')
