@@ -793,6 +793,49 @@ export const handler = router({
   'POST /api/opportunities/watchlists': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const b = ctx.body as Record<string, unknown>; const name = text(b.name, 'title'); if (!name) return error('Watchlist name is required.', 400); const filters = b.filters && typeof b.filters === 'object' ? b.filters : {}; const [id] = await db.add('opportunity_watchlists', [{ userId: u.id, name, filters, createdAt: now(), updatedAt: now() }]); if (!id) return error('Could not save watchlist.', 500); return json({ watchlist: await getById<Record<string, unknown>>('opportunity_watchlists', id) }, 201); }],
   'DELETE /api/opportunities/watchlists/:id': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const item = await getById<Record<string, unknown>>('opportunity_watchlists', ctx.params.id); if (!item || item.userId !== u.id) return error('Watchlist not found.', 404); await db.delete('opportunity_watchlists', [item.id]); return json({ ok: true }); }],
   'GET /api/opportunities/source-health': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => {
+    let queueHealth: Record<string, unknown> = { status: 'unavailable' };
+    if (supabaseAdmin) {
+      try {
+        const sourceResult = await supabaseAdmin.from('procurement_sources')
+          .select('id').eq('source_key', 'maneps').maybeSingle();
+        if (sourceResult.error) throw sourceResult.error;
+        if (sourceResult.data?.id) {
+          const sourceId = sourceResult.data.id;
+          const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+          const [pending, processing, completed, dead, expired, recentCompleted, oldestPending] = await Promise.all([
+            supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'pending'),
+            supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'processing'),
+            supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'completed'),
+            supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'dead'),
+            supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'processing').lte('locked_until', now()),
+            supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'completed').gte('fetched_at', since24h),
+            supabaseAdmin.from('procurement_source_jobs').select('created_at').eq('source_id', sourceId).eq('status', 'pending').order('created_at', { ascending: true }).limit(1).maybeSingle(),
+          ]);
+          const failedQuery = [pending, processing, completed, dead, expired, recentCompleted, oldestPending].find(result => result.error);
+          if (failedQuery?.error) throw failedQuery.error;
+          const oldestPendingAt = oldestPending.data?.created_at || null;
+          const oldestPendingAgeMinutes = oldestPendingAt
+            ? Math.max(0, Math.round((Date.now() - new Date(oldestPendingAt).getTime()) / 60000))
+            : null;
+          queueHealth = {
+            status: 'available',
+            pending: pending.count || 0,
+            processing: processing.count || 0,
+            completed: completed.count || 0,
+            dead: dead.count || 0,
+            expiredLeases: expired.count || 0,
+            completedLast24Hours: recentCompleted.count || 0,
+            oldestPendingAt,
+            oldestPendingAgeMinutes,
+          };
+        } else {
+          queueHealth = { status: 'source-not-configured' };
+        }
+      } catch {
+        // Source-health must remain usable while the queue migration is being rolled out.
+        queueHealth = { status: 'unavailable' };
+      }
+    }
     const runs = await listAll<Record<string, unknown>>('opportunity_source_runs', 2000);
     const latest = new Map<string, Record<string, unknown>>();
     for (const run of runs.sort((a,b) => new Date(String(b.checkedAt || b.createdAt || 0)).getTime() - new Date(String(a.checkedAt || a.createdAt || 0)).getTime())) {
@@ -802,6 +845,7 @@ export const handler = router({
     const nowMs = Date.now();
     return json({
       checkedAt: now(),
+      queue: queueHealth,
       sources: DISCOVERY_SOURCES.map(source => {
         const lastRun = latest.get(source.id) || null;
         const checkedAt = lastRun ? new Date(String(lastRun.checkedAt || lastRun.createdAt || 0)).getTime() : 0;
