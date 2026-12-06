@@ -30,9 +30,25 @@ function indexIdentity(record: ManepsIndexRecord): string {
   return typeof record.ocid === 'string' ? record.ocid.trim() : '';
 }
 
-function assertRpcResult<T>(result: { data: T; error: { message: string } | null }, action: string): T {
-  if (result.error) throw new Error(action + ': ' + result.error.message);
+function assertRpcResult<T>(result: { data: T; error: { message: string; code?: string } | null }, action: string): T {
+  if (result.error) {
+    const failure = new Error(action + ': ' + result.error.message);
+    if (result.error.code) Object.assign(failure, { code: result.error.code });
+    throw failure;
+  }
   return result.data;
+}
+
+/**
+ * Only these failures mean the queue migration/configuration is unavailable.
+ * Transient database/network errors must not silently bypass the scan lease.
+ */
+export function isManepsQueueUnavailableError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.message === 'Supabase is not configured.') return true;
+  const code = (error as Error & { code?: string }).code;
+  if (code && ['PGRST202', 'PGRST205', '42P01', '42883'].includes(code)) return true;
+  return /could not find the function .* in the schema cache|relation .* does not exist|function .* does not exist/i.test(error.message);
 }
 
 export function createManepsJobQueue(client: any) {
