@@ -3,23 +3,31 @@ name: BidWatch opportunity scan
 on:
   workflow_dispatch:
   schedule:
-    - cron: "17 */6 * * *"
+    # Keep scheduled discovery aligned with cron.json (Africa/Blantyre).
+    - cron: "*/30 * * * *"
 
 concurrency:
   group: bidwatch-opportunity-scan
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Scan procurement sources
         env:
           BIDWATCH_URL: ${{ secrets.BIDWATCH_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          set -euo pipefail
           test -n "$BIDWATCH_URL" || { echo "::error::Missing GitHub Actions secret BIDWATCH_URL."; exit 1; }
           test -n "$CRON_SECRET" || { echo "::error::Missing GitHub Actions secret CRON_SECRET."; exit 1; }
           curl --fail-with-body --silent --show-error \
-            -X POST "$BIDWATCH_URL/api/internal/opportunity-scan" \
+            --connect-timeout 10 --max-time 540 \
+            --retry 2 --retry-connrefused --retry-delay 5 --retry-max-time 45 \
+            -X POST "${BIDWATCH_URL%/}/api/internal/opportunity-scan" \
             -H "X-Cron-Secret: $CRON_SECRET"
