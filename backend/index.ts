@@ -3,7 +3,7 @@ import { readPagedLegacyInventory } from './legacy-opportunity-inventory';
 import { db, router, json, error, requireAuth, supabaseAdmin, withDatabaseScope, getDatabaseScope, type RouterContext } from './runtime';
 import { requireOrganisation } from './tenancy';
 import { storageService } from './storage';
-import { discoverPlatformOpportunities, processManepsDetailQueue, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
+import { discoverPlatformOpportunities, filterOpportunitySourceResultsForIndustry, processManepsDetailQueue, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
 import { verifyOpportunity } from './opportunity-verification';
 import { createTenantOpportunityLifecycleService, type TenantOpportunityClassification, type TenantLifecycleState } from './tenant-opportunity-lifecycle';
 import { procurementReadRepository, type OpportunityState } from './procurement-repository';
@@ -748,7 +748,7 @@ export const handler = router({
     // The disabled response contains no tenant data and is safe before authentication.
     async () => {
       if (!isLocalShadowComparisonEnabled()) {
-        return json({ enabled: false, mode: 'disabled', reason: 'Shadow comparison is available only when explicitly enabled against a local Supabase database.' });
+  'GET /api/opportunities/updates': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const updates = await listOpportunityUpdates(5000, ctx.organisation?.industry); return json({ updates, meta: { build: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'unknown', count: updates.length, industry: ctx.organisation?.industry || null, supabaseHost: process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).host : 'not-configured' } }); }],
       }
     },
     requireAuth(), requireOrganisation(), requirePermission('bids.view'), async () => {
@@ -788,7 +788,7 @@ export const handler = router({
     );
     return json({ enabled: true, mode: 'shadow-only', comparison });
   }],
-  'GET /api/opportunities/updates': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { const updates = await listOpportunityUpdates(60); return json({ updates, meta: { build: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'unknown', count: updates.length, supabaseHost: process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).host : 'not-configured' } }); }],
+  'GET /api/opportunities/updates': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async () => { const updates = await listOpportunityUpdates(60, ctx.organisation?.industry); return json({ updates, meta: { build: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'unknown', count: updates.length, supabaseHost: process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).host : 'not-configured' } }); }],
   'GET /api/opportunities/watchlists': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const items = await listAll<Record<string, unknown>>('opportunity_watchlists'); return json({ watchlists: items.filter(x => x.userId === u.id).sort((a,b) => String(a.name).localeCompare(String(b.name))) }); }],
   'POST /api/opportunities/watchlists': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const b = ctx.body as Record<string, unknown>; const name = text(b.name, 'title'); if (!name) return error('Watchlist name is required.', 400); const filters = b.filters && typeof b.filters === 'object' ? b.filters : {}; const [id] = await db.add('opportunity_watchlists', [{ userId: u.id, name, filters, createdAt: now(), updatedAt: now() }]); if (!id) return error('Could not save watchlist.', 500); return json({ watchlist: await getById<Record<string, unknown>>('opportunity_watchlists', id) }, 201); }],
   'DELETE /api/opportunities/watchlists/:id': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const u = await actor(ctx); const item = await getById<Record<string, unknown>>('opportunity_watchlists', ctx.params.id); if (!item || item.userId !== u.id) return error('Watchlist not found.', 404); await db.delete('opportunity_watchlists', [item.id]); return json({ ok: true }); }],
@@ -834,13 +834,14 @@ export const handler = router({
   'GET /api/opportunities/:id': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => { const opportunity = await verifyOpportunity(ctx.params.id); if (!opportunity) return error('Opportunity not found.', 404); return json({ opportunity }); }],
   'POST /api/opportunities/scan': [requireAuth(), requireOrganisation(),requirePermission('bids.view'), async ctx => {
     if (!rateLimit(`scan:${ctx.user!.userId}`, RATE_LIMITS.scan)) return error('Source scanning is temporarily rate-limited. Try again in a few minutes.', 429);
+    const industry = ctx.organisation?.industry || null;
     const execution = await withManepsScanLease(async () => {
       const sources = await discoverPlatformOpportunities();
       await persistOpportunityUpdates(sources);
-      const persisted = await listOpportunityUpdates(120);
+      const persisted = await listOpportunityUpdates(120, industry);
       const missingDeadlines = persisted.filter(item => !item.deadline && item.state !== 'dismissed').slice(0, 30);
       for (const item of missingDeadlines) await verifyOpportunity(item.id);
-      return { scannedAt: now(), sources };
+      return { scannedAt: now(), sources: filterOpportunitySourceResultsForIndustry(sources, industry), industry };
     });
     if (execution.skipped) return error('A procurement discovery run is already in progress. Try again shortly.', 409);
     return json(execution.value);
