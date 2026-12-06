@@ -56,6 +56,8 @@ const indexNames = [
   'legacy_opportunity_backfill_one_active_run_per_org_uidx',
   'legacy_opportunity_backfill_records_run_status_idx',
   'organisation_opportunity_events_tenant_parent_created_idx',
+  'procurement_source_jobs_pending_idx',
+  'procurement_source_jobs_expired_lease_idx',
 ];
 
 const constraintNames = [
@@ -66,6 +68,18 @@ const constraintNames = [
   'organisation_opportunities_org_id_unique',
   'organisation_opportunity_events_parent_fk',
   'organisation_opportunity_events_type_check',
+  'organisation_subscriptions_plan_nonempty',
+  'organisation_subscriptions_status_check',
+  'procurement_source_jobs_external_id_nonempty',
+  'procurement_source_jobs_hash_nonempty',
+  'procurement_source_jobs_index_object',
+  'procurement_source_jobs_detail_object',
+  'procurement_source_jobs_status_check',
+  'procurement_source_jobs_attempts_check',
+  'procurement_source_jobs_lease_check',
+  'procurement_source_jobs_source_external_unique',
+  'procurement_source_jobs_pkey',
+  'procurement_source_scan_leases_pkey',
 ];
 
 function readyReport() {
@@ -146,6 +160,9 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /create_bidwatch_organisation/);
   assert.match(sql, /accept_bidwatch_invitation/);
   assert.match(sql, /claim_procurement_source_jobs/);
+  assert.match(sql, /procurement_source_jobs_pending_idx/);
+  assert.match(sql, /procurement_source_jobs_lease_check/);
+  assert.match(sql, /organisation_subscriptions_status_check/);
   assert.match(sql, /importedTenderScopeMismatch/);
   assert.match(sql, /has_any_column_privilege\('anon', c\.oid, 'SELECT'\)/);
   assert.match(sql, /has_any_column_privilege\('authenticated', c\.oid, 'UPDATE'\)/);
