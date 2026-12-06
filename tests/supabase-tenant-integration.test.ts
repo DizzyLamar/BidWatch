@@ -382,7 +382,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       const localHost = new URL(databaseUrl!).hostname;
       assert.ok(['127.0.0.1', 'localhost', '::1'].includes(localHost), 'Refusing Auth fixture mutation against a remote database.');
       execFileSync('psql', [databaseUrl!, '-v', 'ON_ERROR_STOP=1', '-c',
-        `UPDATE auth.users SET email_confirmed_at = NULL, confirmed_at = NULL WHERE id = '${unverifiedUser}'::uuid;`],
+        `UPDATE auth.users SET email_confirmed_at = NULL WHERE id = '${unverifiedUser}'::uuid;`],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       const response = await apiRequest(unverifiedUser, undefined, '/api/organisations', {
         method: 'POST',
