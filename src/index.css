@@ -1627,3 +1627,50 @@ td small {
   opacity: .55;
   cursor: not-allowed;
 }
+
+
+/* Procurement operations: compact operational console */
+.procurement-ops-page { display:grid; gap:22px; }
+.procurement-ops-head { display:flex; justify-content:space-between; gap:16px; }
+.procurement-ops-refresh { display:inline-flex; align-items:center; gap:8px; min-height:36px; }
+.ops-spin { animation:ops-spin .9s linear infinite; }
+@keyframes ops-spin { to { transform:rotate(360deg); } }
+.procurement-ops-section { display:grid; gap:11px; }
+.procurement-ops-section-head { display:flex; justify-content:space-between; align-items:end; gap:14px; }
+.procurement-ops-section-head h2 { margin:2px 0 0; font-size:16px; }
+.procurement-ops-section-head > small { color:var(--ui-text-muted); font-size:11px; }
+.ops-eyebrow { color:var(--ui-text-muted); font-size:10px; font-weight:800; letter-spacing:.09em; }
+.ops-state { display:inline-flex; align-items:center; width:max-content; padding:4px 7px; border:1px solid var(--ui-border); border-radius:4px; font-size:10px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; white-space:nowrap; }
+.ops-state-good { color:#236343; border-color:#b8d6c5; background:#f4faf6; }
+.ops-state-warn { color:#86520c; border-color:#e7d3a9; background:#fffaf0; }
+.procurement-ops-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.procurement-ops-metric { min-width:0; padding:15px 16px; }
+.ops-metric-label { display:flex; align-items:center; gap:7px; color:var(--ui-text-secondary); font-size:11px; font-weight:700; }
+.ops-metric-label svg { color:var(--ui-text-muted); }
+.procurement-ops-metric strong { display:block; margin:12px 0 3px; font-size:27px; line-height:1; font-variant-numeric:tabular-nums; }
+.procurement-ops-metric small, .procurement-ops-details small { color:var(--ui-text-muted); font-size:11px; }
+.procurement-ops-details { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.procurement-ops-details > div { display:grid; gap:4px; padding:14px 16px; border-right:1px solid var(--ui-border-soft); }
+.procurement-ops-details > div:last-child { border-right:0; }
+.procurement-ops-details span { color:var(--ui-text-secondary); font-size:11px; font-weight:700; }
+.procurement-ops-details strong { font-size:17px; font-variant-numeric:tabular-nums; }
+.procurement-ops-alert { display:flex; align-items:flex-start; gap:9px; padding:11px 13px; border:1px solid #e7d3a9; border-radius:5px; background:#fffaf0; color:#765016; font-size:12px; line-height:1.5; }
+.procurement-ops-alert svg { flex:0 0 auto; margin-top:1px; }
+.procurement-ops-empty { display:flex; align-items:flex-start; gap:12px; padding:17px; color:var(--ui-text-secondary); font-size:13px; }
+.procurement-ops-empty p { margin:4px 0 0; color:var(--ui-text-muted); line-height:1.5; }
+.procurement-ops-source-list { overflow:hidden; }
+.procurement-ops-source { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:13px 16px; border-bottom:1px solid var(--ui-border-soft); }
+.procurement-ops-source:last-child { border-bottom:0; }
+.ops-source-main { display:grid; gap:3px; min-width:0; }
+.ops-source-main strong { font-size:13px; }
+.ops-source-main > span { color:var(--ui-text-secondary); font-size:11px; overflow-wrap:anywhere; }
+.ops-source-meta { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+.ops-source-meta small { color:var(--ui-text-muted); font-size:10px; white-space:nowrap; }
+@media (max-width:760px) {
+  .procurement-ops-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .procurement-ops-details { grid-template-columns:1fr; }
+  .procurement-ops-details > div { border-right:0; border-bottom:1px solid var(--ui-border-soft); }
+  .procurement-ops-details > div:last-child { border-bottom:0; }
+  .procurement-ops-source { align-items:flex-start; }
+  .ops-source-meta { align-items:flex-end; }
+}
