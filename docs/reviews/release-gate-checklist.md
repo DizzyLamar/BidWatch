@@ -54,8 +54,8 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
 | 2.1 | Preflight covers all seven pending migrations | **PASS — CODE/CI** | All seven versions included; preflight regression suite passed in current-head CI; F1 |
-| 2.2 | Preflight covers all new tables | **PASS — CODE/CI** | All 14 tables included; regression suite passed; F1 |
-| 2.3 | Preflight asserts required functions exist | **PASS — CODE/CI** | Ten exact function signatures including trigger function, append-only trigger, 17 indexes, 68 named constraints and four generated key constraints; regression suite passed; F1 |
+| 2.2 | Preflight covers all new tables | **PASS — CODE/CI** | All 14 tables included; current-head hardening CI pending; F1 |
+| 2.3 | Preflight asserts required functions exist | **PASS — CODE/CI** | Ten exact function signatures, nine service-role-only RPC grants, browser-role execute revocation, append-only trigger, 17 valid/ready indexes, 68 validated named constraints and four generated key constraints; latest hardening CI pending; F1 |
 | 2.4 | Preflight reports `schemaReady: true` for release commit | **UNVERIFIED** | Must run corrected preflight against an approved read-only target for exact release SHA |
 | 2.5 | Production migration ledger matches expected set | **UNVERIFIED** | No production read |
 | 2.6 | Production RLS/grant state matches migrations | **UNVERIFIED** | No production read |
