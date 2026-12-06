@@ -168,7 +168,7 @@ The verified-user provisioning happy path, invitation happy path and invitation 
 ## F5 — Opportunity persistence reads only the newest 2,000 records
 
 **Severity:** Medium (scales with tenant data volume)
-**Status:** Open
+**Status:** Remediated in branch; CI pending
 **Evidence class:** Verified in code; production volume unknown
 
 **Evidence**
@@ -189,13 +189,19 @@ For an organisation with more than 2,000 `opportunity_updates`:
 
 The historical baseline was far below this threshold, so the defect is latent, not currently active.
 
-**Smallest correction**
+**Remediation implemented**
 
-Replace the single capped fetch with a paginated scan (or a database-side upsert/reconciliation) so dedup and missing checks cover all records for the organisation. Preserve the existing `canMarkSourceRecordsMissing` gating.
+- Replace the single 2,000-row fetch with a cursor-paginated scan using `db.listPage`, loading every page before deduplication and missing-record reconciliation.
+- Preserve the existing `canMarkSourceRecordsMissing` gating, so incomplete/failed snapshots still cannot mark records as missing.
+- Add a local-Supabase integration case with 2,001 tenant records. It places both a matching and a stale record beyond the first page, then asserts the matching row is updated without a duplicate and the omitted row is marked `not-seen`.
+
+**Verification still required**
+
+- The updated local integration test must pass in GitHub Actions.
 
 **Tests**
 
-- Unit or integration test with >2,000 seeded updates proving no duplicate insert and correct `not-seen` marking.
+- Added integration test with 2,001 seeded updates proving no duplicate insert and correct `not-seen` marking; CI pending.
 
 **Rollout guard**
 
