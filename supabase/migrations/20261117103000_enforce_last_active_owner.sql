@@ -130,4 +130,3 @@ revoke all on function public.prevent_last_active_owner_removal() from public, a
 revoke all on function public.protect_owner_role_identity() from public, anon, authenticated;
 
 commit;
-;
