@@ -68,6 +68,8 @@ const constraintNames = [
   'organisation_opportunities_org_id_unique',
   'organisation_opportunity_events_parent_fk',
   'organisation_opportunity_events_type_check',
+  'organisation_subscriptions_pkey',
+  'organisation_subscriptions_organisation_id_key',
   'organisation_subscriptions_plan_nonempty',
   'organisation_subscriptions_status_check',
   'procurement_source_jobs_external_id_nonempty',
@@ -163,6 +165,7 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /procurement_source_jobs_pending_idx/);
   assert.match(sql, /procurement_source_jobs_lease_check/);
   assert.match(sql, /organisation_subscriptions_status_check/);
+  assert.match(sql, /organisation_subscriptions_organisation_id_key/);
   assert.match(sql, /importedTenderScopeMismatch/);
   assert.match(sql, /has_any_column_privilege\('anon', c\.oid, 'SELECT'\)/);
   assert.match(sql, /has_any_column_privilege\('authenticated', c\.oid, 'UPDATE'\)/);
