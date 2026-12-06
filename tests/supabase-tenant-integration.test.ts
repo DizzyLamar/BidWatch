@@ -478,8 +478,8 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.equal(membership.status, 'invited');
       membershipIds.push(membership.id);
 
-      // Simulate the verified sign-in that follows the invitation. The API
-      // activates only invitations belonging to this exact Auth user UUID.
+      // Verify the invited identity, then explicitly accept the invitation.
+      // Sign-in alone must never activate organisation access.
       const invitePassword = `Bw!Integration-${randomUUID()}-9x`;
       const { error: confirmError } = await admin.auth.admin.updateUserById(invitedUserId, {
         email_confirm: true, password: invitePassword,
@@ -491,6 +491,11 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.ifError(signInError);
       assert.ok(signedIn.session?.access_token);
       tokens.set(invitedUserId, signedIn.session.access_token);
+
+      const acceptResponse = await apiRequest(invitedUserId, undefined, `/api/invitations/${membership.id}/accept`, {
+        method: 'POST',
+      });
+      assert.equal(acceptResponse.status, 200, await acceptResponse.text());
 
       const organisationsResponse = await apiRequest(invitedUserId, undefined, '/api/organisations');
       assert.equal(organisationsResponse.status, 200);
