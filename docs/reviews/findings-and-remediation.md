@@ -132,36 +132,36 @@ An operator following the runbook would apply an incomplete schema, then deploy 
 ## F4 — Incomplete tests for organisation provisioning and invitation acceptance
 
 **Severity:** Medium
-**Status:** Open
+**Status:** Partially remediated in branch; CI pending
 **Evidence class:** Verified
 
 **Evidence**
 
 - `package.json` `test` and `test:integration` scripts enumerate test files.
 - `tests/supabase-tenant-integration.test.ts` already exercises the invitation-acceptance route's successful path using a real local Auth identity and verifies the membership becomes active.
-- No test covers the `POST /api/organisations` provisioning route or verifies the subscription/owner-role records created by `create_bidwatch_organisation`.
-- Invitation expiry, mismatched verified email, inactive organisation and replay rejection are not covered as negative cases.
+- The remediation branch now adds a local-Supabase HTTP integration case for `POST /api/organisations`, asserting organisation profile fields, owner role, active membership, global user profile and free subscription.
+- The existing invitation happy-path test now also attempts a second acceptance and expects HTTP 403, covering replay rejection.
+- Invitation expiry, mismatched verified email and inactive organisation remain untested.
 
 **Impact**
 
-The invitation happy path is covered indirectly through the HTTP route, but the organisation-provisioning path and security-sensitive rejection cases remain untested. Regressions in expiry, email matching, replay protection, inactive-organisation handling or subscription/owner-role provisioning could pass CI.
+The organisation provisioning happy path and invitation replay rejection now have explicit coverage in the remediation branch. Invitation expiry, mismatched verified email and inactive-organisation rejection remain untested, so the security-sensitive rejection matrix is still incomplete.
 
-**Smallest correction**
+**Remaining correction**
 
-Add local-Supabase integration tests covering at minimum:
+Add local-Supabase integration tests covering:
 
-1. Organisation creation succeeds for a verified user and creates owner role, membership, profile and subscription.
-2. Organisation creation rejects an unverified user.
-3. Keep the existing invitation happy-path integration test.
-4. Invitation acceptance rejects a mismatched verified email.
-5. Invitation acceptance rejects an expired (>7 days) invitation.
-6. Invitation acceptance rejects a second use of the same invitation.
-7. Invitation acceptance rejects an inactive organisation.
+1. Organisation creation rejects an unverified user.
+2. Invitation acceptance rejects a mismatched verified email.
+3. Invitation acceptance rejects an expired (>7 days) invitation.
+4. Invitation acceptance rejects an inactive organisation.
+
+The verified-user provisioning happy path, invitation happy path and invitation replay rejection are now implemented in the branch.
 
 **Tests**
 
-- Add focused local-Supabase integration cases to `tests/supabase-tenant-integration.test.ts` or a dedicated test file, wired into `test:integration`.
-- Use only the local Supabase instance started by CI; never production.
+- Run the updated `tests/supabase-tenant-integration.test.ts` only against the local Supabase instance started by CI; never production.
+- Confirm the new provisioning assertions and invitation replay case pass in GitHub Actions.
 
 ---
 
