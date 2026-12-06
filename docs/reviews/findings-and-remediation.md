@@ -212,7 +212,7 @@ This is an application change, not a schema change. It is independent of the mig
 ## F6 — `organisation_subscriptions` is created but unused
 
 **Severity:** Low
-**Status:** Open
+**Status:** Documented — no billing enforcement in scope
 **Evidence class:** Verified
 
 **Evidence**
@@ -224,21 +224,16 @@ This is an application change, not a schema change. It is independent of the mig
 
 The schema implies plan/billing state, but no application path enforces plans or reads subscription status. This is not a runtime bug, but it is misleading and could create a false expectation of billing enforcement.
 
-**Smallest correction**
+**Disposition**
 
-Either:
-
-- document explicitly that subscriptions are a foundation with no enforcement yet, or
-- implement the intended read/enforcement in a separate scoped change with tests.
-
-Do not remove the table as part of the migration release without a separate decision, because it is seeded and may be depended on by future work.
+The runbook and provisioning migration describe this as a subscription foundation: new organisations receive an initial `free/active` record, but no billing provider, plan limits, entitlement checks or subscription enforcement are implemented. This is an explicit product limitation, not a production-readiness claim. Implement billing and enforcement as a separate product change with its own requirements and tests. Do not remove the seeded table during this migration release.
 
 ---
 
-## F7 — Preflight cannot run on the current release tree
+## F7 — Preflight requires a clean committed release tree
 
 **Severity:** Low (process)
-**Status:** Open
+**Status:** Accepted control — documented
 **Evidence class:** Verified
 
 **Evidence**
@@ -251,14 +246,9 @@ Do not remove the table as part of the migration release without a separate deci
 
 The preflight must be run from a committed, clean tree. During release preparation, the migration renames can block the preflight until committed. This is a process gap, not a code defect.
 
-**Smallest correction**
+**Disposition**
 
-- Commit the renames through the normal review process (not performed here), then run preflight.
-- Or document that preflight runs only from the tagged release commit.
-
-**Tests**
-
-- Existing preflight test suite already covers clean/dirty logic; no new test required.
+This is intentional fail-closed behaviour: the preflight verifies the exact release SHA and refuses to inspect a dirty checkout. The remediation runbook now states that it must run from the clean, committed release checkout. The migration renames are committed in the reviewed branch; CI checks out a clean commit. Existing unit coverage verifies both clean and dirty tree handling. No code change is warranted.
 
 ---
 
