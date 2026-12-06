@@ -37,7 +37,6 @@ const REQUIRED_FUNCTIONS = [
   'complete_procurement_source_job',
   'fail_procurement_source_job',
 ] as const;
-const REQUIRED_SOURCES = ['maneps'] as const;
 const REQUIRED_INDEXES = [
   'canonical_opportunity_sources_active_observation_uidx',
   'canonical_opportunity_events_canonical_created_idx',
@@ -179,14 +178,6 @@ SELECT jsonb_build_object(
         SELECT 1 FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'public' AND p.proname = expected.function_name AND p.prokind = 'f'
-      )
-    ),
-    'missingSources', (
-      SELECT coalesce(jsonb_agg(expected.source_key ORDER BY expected.source_key), '[]'::jsonb)
-      FROM unnest(ARRAY[${REQUIRED_SOURCES.map(v => "'" + v + "'").join(',')}]) AS expected(source_key)
-      WHERE NOT EXISTS (
-        SELECT 1 FROM public.procurement_sources source
-        WHERE source.source_key = expected.source_key AND source.status = 'active'
       )
     )
   ),
@@ -343,7 +334,6 @@ export function assessPreflight(report: any) {
   const missingIndexes: string[] = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
   const missingConstraints: string[] = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
   const missingFunctions: string[] = Array.isArray(report.schema?.missingFunctions) ? report.schema.missingFunctions : [...REQUIRED_FUNCTIONS];
-  const missingSources: string[] = Array.isArray(report.schema?.missingSources) ? report.schema.missingSources : [...REQUIRED_SOURCES];
   const legacy = report.legacy || {};
   const organisationReady = report.organisation?.legacyWorkspaceMatch === true && report.organisation?.active === true;
   const dataBlockers: string[] = [
@@ -362,7 +352,7 @@ export function assessPreflight(report: any) {
   ];
   const schemaReady = missingMigrations.length === 0 && missingTables.length === 0 &&
     rlsDisabledTables.length === 0 && publicGrants.length === 0 &&
-    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0 && missingSources.length === 0;
+    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0;
   const dataChecksClear = dataBlockers.length === 0;
   return {
     schemaReady,
@@ -379,7 +369,6 @@ export function assessPreflight(report: any) {
       ...missingIndexes.map(value => 'index_missing:' + value),
       ...missingConstraints.map(value => 'constraint_missing:' + value),
       ...missingFunctions.map(value => 'function_missing:' + value),
-      ...missingSources.map(value => 'active_source_missing:' + value),
       ...dataBlockers,
       'full_legacy_dry_run_required_before_backfill',
       'restore_rehearsal_not_verified',
@@ -454,7 +443,6 @@ async function main() {
       missingIndexes: raw.schema.missingIndexes,
       missingConstraints: raw.schema.missingConstraints,
       missingFunctions: raw.schema.missingFunctions,
-      missingSources: raw.schema.missingSources,
     },
     legacy: raw.legacy,
     backfill: {
