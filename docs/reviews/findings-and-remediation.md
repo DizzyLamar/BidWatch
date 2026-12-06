@@ -39,6 +39,7 @@
 - `REQUIRED_FUNCTIONS` checks nine exact application-facing lifecycle, organisation, invitation, queue and lease RPC signatures plus the append-only trigger function with `to_regprocedure`.
 - `REQUIRED_TRIGGERS` checks the lifecycle append-only trigger on `organisation_opportunity_events`; `schemaReady` fails closed if it or its function is missing.
 - The preflight checks all 17 migration indexes are both valid and ready, all 68 explicitly named constraints are validated, and four generated key constraints exist.
+- It checks all table/column privileges that could let `anon` or `authenticated` read, write, truncate, reference, or trigger on the Phase 2 tables.
 - It verifies the nine application RPCs are executable by `service_role` but not by `anon` or `authenticated`; the trigger function must not be browser-executable.
 - `tests/phase-2-production-preflight.test.ts` asserts the complete required object inventory, index/constraint validity, least-privilege RPC grants, and fail-closed cases.
 
