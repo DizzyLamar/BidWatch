@@ -28,6 +28,34 @@ The workflow expects these GitHub Actions secrets to be configured by an authori
 
 The project reference is fixed in the workflow allowlist. Secret values must never be placed in workflow files, logs, issue comments or this runbook. Missing secrets, an invalid connection, a release-SHA mismatch, or a schema readiness failure must stop the deployment before the Render hook is called.
 
+#### Configure the two preflight secrets
+
+An authorized repository administrator should configure these in GitHub:
+
+1. Open the `DizzyLamar/BidWatch` repository.
+2. Go to **Settings → Secrets and variables → Actions**.
+3. Under **Repository secrets**, choose **New repository secret**.
+4. Add the exact names above. GitHub will not display the saved values afterward.
+
+For `PHASE2_PREFLIGHT_DATABASE_URL`, use the production Supabase PostgreSQL connection URI for project `morqfszgazeotndgbvfl`. The script accepts either:
+- The project's direct database endpoint on port `5432`, username `postgres`; or
+- Its **session-mode** pooler endpoint on port `5432`, username `postgres.morqfszgazeotndgbvfl`.
+
+The URI must target database `postgres` and include `?sslmode=require`. Shape examples (placeholders only):
+
+```text
+postgresql://postgres:<URL-encoded-password>@db.morqfszgazeotndgbvfl.supabase.co:5432/postgres?sslmode=require
+postgresql://postgres.morqfszgazeotndgbvfl:<URL-encoded-password>@aws-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+```
+
+Use the connection details shown by the Supabase project's **Connect** panel. URL-encode special characters in the password. Do not use the transaction-mode pooler endpoint or paste the URI into chat.
+
+For `PHASE2_PREFLIGHT_ORGANISATION_ID`, enter the UUID of the existing organisation whose slug is `legacy-bidwatch-workspace`. An administrator can identify the row in the Supabase Table Editor under `public.organisations`; copy only its `id` value into the GitHub secret. Do not substitute an organisation name, slug, or a newly created test organisation.
+
+The workflow also expects the existing `RENDER_DEPLOY_HOOK_URL` secret for the eventual deploy step. Do not change or test that hook as part of secret setup.
+
+**Expected behaviour:** adding these secrets alone does not run anything. Pull-request CI continues to run tests and skips Render deployment. On a future, separately approved `APPROVED DEPLOY:` push to `main`, the workflow checks the exact commit, runs the read-only preflight, and calls Render only if the preflight reports `assessment.schemaReady: true`. A missing/invalid secret or any schema blocker fails before the Render hook. This check is not authorization to apply migrations or run a backfill.
+
 This gate only establishes schema readiness. It does not prove data readiness, restore readiness, backfill completion, or authorization to deploy. The separate approvals and operational gates above remain mandatory.
 
 ## 2. Read-only production baseline
