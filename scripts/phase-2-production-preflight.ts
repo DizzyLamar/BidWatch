@@ -210,8 +210,22 @@ SELECT jsonb_build_object(
         'rlsEnabled', coalesce(c.relrowsecurity, false),
         'anonColumnAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_any_column_privilege('anon', c.oid, 'SELECT') OR has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE')) END,
         'authenticatedColumnAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_any_column_privilege('authenticated', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE')) END,
-        'anonAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT') OR has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE') OR has_any_column_privilege('anon', c.oid, 'SELECT') OR has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE')) END,
-        'authenticatedAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('authenticated', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'INSERT') OR has_table_privilege('authenticated', c.oid, 'UPDATE') OR has_table_privilege('authenticated', c.oid, 'DELETE') OR has_any_column_privilege('authenticated', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE')) END,
+        'anonAccess', CASE WHEN c.oid IS NULL THEN false ELSE (
+          has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT') OR
+          has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE') OR
+          has_table_privilege('anon', c.oid, 'TRUNCATE') OR has_table_privilege('anon', c.oid, 'REFERENCES') OR
+          has_table_privilege('anon', c.oid, 'TRIGGER') OR has_any_column_privilege('anon', c.oid, 'SELECT') OR
+          has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE') OR
+          has_any_column_privilege('anon', c.oid, 'REFERENCES')
+        ) END,
+        'authenticatedAccess', CASE WHEN c.oid IS NULL THEN false ELSE (
+          has_table_privilege('authenticated', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'INSERT') OR
+          has_table_privilege('authenticated', c.oid, 'UPDATE') OR has_table_privilege('authenticated', c.oid, 'DELETE') OR
+          has_table_privilege('authenticated', c.oid, 'TRUNCATE') OR has_table_privilege('authenticated', c.oid, 'REFERENCES') OR
+          has_table_privilege('authenticated', c.oid, 'TRIGGER') OR has_any_column_privilege('authenticated', c.oid, 'SELECT') OR
+          has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE') OR
+          has_any_column_privilege('authenticated', c.oid, 'REFERENCES')
+        ) END,
         'serviceRoleSelect', CASE WHEN c.oid IS NULL THEN false ELSE has_table_privilege('service_role', c.oid, 'SELECT') END
       ) ORDER BY expected.table_name), '[]'::jsonb)
       FROM unnest(ARRAY[${REQUIRED_TABLES.map(v => "'" + v + "'").join(',')}]) AS expected(table_name)
