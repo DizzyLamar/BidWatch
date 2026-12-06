@@ -180,7 +180,7 @@ These guard against accidental production execution.
 
 The remediation branch has since been updated beyond the original baseline assessment:
 
-- Static comparison of all seven migration files against the preflight constants: 14/14 tables, 17/17 indexes, 68/68 explicitly named constraints, and nine required public RPC signatures are represented. Four generated primary/unique constraints are also checked.
+- Static comparison of all seven migration files against the preflight constants: 14/14 tables, 17/17 indexes, 68/68 explicitly named constraints, and nine required public RPC signatures are represented. Four generated primary/unique constraints are also checked. The lifecycle append-only trigger and its trigger function are now explicitly required by schema readiness.
 - The preflight regression tests now assert the complete object inventories and fail-closed cases.
 - The Render deploy job now runs a read-only preflight against the exact commit before invoking the deploy hook. Missing credentials, connection failures, SHA mismatch or `schemaReady:false` stop the job.
 - The GitHub Actions workflows for the latest branch commit were observed as pending at the time of this update. No successful run is claimed.
