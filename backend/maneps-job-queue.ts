@@ -96,6 +96,19 @@ export function createManepsJobQueue(client: any) {
         index_hash: createHash('sha256').update(canonicalJson(index_payload)).digest('hex'),
       }));
       let changed = 0;
+      // An empty batch is still a capability check: without it, an empty
+      // MANePS index could be mistaken for a complete snapshot before the
+      // queue migration has been installed.
+      if (items.length === 0) {
+        const data = assertRpcResult<number>(
+          await database().rpc('enqueue_procurement_source_jobs', {
+            p_source_key: 'maneps',
+            p_items: [],
+          }),
+          'Could not verify MANePS detail queue availability',
+        );
+        return Number(data || 0);
+      }
       for (let offset = 0; offset < items.length; offset += 500) {
         const batch = items.slice(offset, offset + 500);
         const data = assertRpcResult<number>(
