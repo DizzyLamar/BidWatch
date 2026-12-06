@@ -1,0 +1,42 @@
+name: BidWatch MANePS detail worker
+
+on:
+  workflow_dispatch:
+  schedule:
+    # GitHub Actions schedules are evaluated in UTC. Every five minutes is
+    # timezone-independent and matches the MANePS worker cadence in cron.json.
+    - cron: "*/5 * * * *"
+
+concurrency:
+  group: bidwatch-maneps-detail-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  process:
+    name: Process queued MANePS details
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate worker configuration
+        env:
+          BIDWATCH_URL: ${{ secrets.BIDWATCH_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$BIDWATCH_URL" || { echo "::error::Missing GitHub Actions secret BIDWATCH_URL."; exit 1; }
+          test -n "$CRON_SECRET" || { echo "::error::Missing GitHub Actions secret CRON_SECRET."; exit 1; }
+
+      - name: Process MANePS detail queue
+        env:
+          BIDWATCH_URL: ${{ secrets.BIDWATCH_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 10 --max-time 240 \
+            --retry 2 --retry-connrefused --retry-delay 5 --retry-max-time 45 \
+            -X POST "${BIDWATCH_URL%/}/api/internal/maneps-detail-worker" \
+            -H "X-Cron-Secret: $CRON_SECRET"
