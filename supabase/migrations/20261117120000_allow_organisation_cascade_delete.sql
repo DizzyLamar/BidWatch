@@ -91,4 +91,3 @@ revoke all on function public.prevent_last_active_owner_removal()
   from public, anon, authenticated;
 
 commit;
-;
