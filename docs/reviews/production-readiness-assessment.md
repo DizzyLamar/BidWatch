@@ -185,6 +185,8 @@ The remediation branch has since been updated beyond the original baseline asses
 - The Render deploy job now runs a read-only preflight against the exact commit before invoking the deploy hook. Missing credentials, connection failures, SHA mismatch or `schemaReady:false` stop the job.
 - The GitHub Actions workflows for the latest branch commit were observed as pending at the time of this update. No successful run is claimed.
 - No production database connection, migration, backfill, Render deployment, or manual production workflow dispatch was performed as part of this remediation.
+- Current-head GitHub Actions run `47641433589` passed all jobs, including the corrected local Supabase tenant integration suite; Render deployment was skipped as expected for a pull request.
+- Phase 2C verification run `47641433439` passed both its local Supabase integration and typecheck/build/unit-test jobs.
 - F4 integration coverage now includes verified/unverified organisation creation and invitation success, replay, expiry, email mismatch and suspended-organisation rejection.
 - F5 now scans the full tenant opportunity inventory through cursor pagination; the integration regression test places matching and stale records beyond the first page.
 
