@@ -35,6 +35,9 @@ const tableNames = [
   'legacy_opportunity_backfill_runs',
   'legacy_opportunity_backfill_records',
   'organisation_opportunity_events',
+  'organisation_subscriptions',
+  'procurement_source_jobs',
+  'procurement_source_scan_leases',
 ];
 
 const indexNames = [
@@ -67,7 +70,10 @@ const constraintNames = [
 
 function readyReport() {
   return {
-    migrationVersions: ['20261118065732', '20261119070000', '20261119071000', '20261129033000'],
+    migrationVersions: [
+      '20261118065732', '20261119070000', '20261119071000', '20261129033000',
+      '20261129100000', '20261129103000', '20261130131407',
+    ],
     organisation: { legacyWorkspaceMatch: true, active: true },
     schema: {
       tables: tableNames.map(name => ({
@@ -78,6 +84,7 @@ function readyReport() {
       })),
       missingIndexes: [] as string[],
       missingConstraints: [] as string[],
+      missingFunctions: [] as string[],
     },
     legacy: {
       updatesNotOrganisationScoped: 0,
@@ -135,6 +142,10 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /supabase_migrations\.schema_migrations/);
   assert.match(sql, /legacy-bidwatch-workspace/);
   assert.match(sql, /sourceRunOnlySourceCount/);
+  assert.match(sql, /missingFunctions/);
+  assert.match(sql, /create_bidwatch_organisation/);
+  assert.match(sql, /accept_bidwatch_invitation/);
+  assert.match(sql, /claim_procurement_source_jobs/);
   assert.match(sql, /importedTenderScopeMismatch/);
   assert.match(sql, /has_any_column_privilege\('anon', c\.oid, 'SELECT'\)/);
   assert.match(sql, /has_any_column_privilege\('authenticated', c\.oid, 'UPDATE'\)/);
@@ -159,6 +170,16 @@ test('assessment fails closed until restoration and separate approvals exist', (
   assert.ok(result.blockers.includes('separate_backfill_approval_required'));
 });
 
+test('assessment blocks every pending migration and required RPC when absent', () => {
+  const report = readyReport();
+  report.migrationVersions = report.migrationVersions.filter(version => version !== '20261129103000');
+  report.schema.missingFunctions = ['accept_bidwatch_invitation'];
+  const result = assessPreflight(report);
+  assert.equal(result.schemaReady, false);
+  assert.ok(result.blockers.includes('migration_not_applied:20261129103000'));
+  assert.ok(result.blockers.includes('function_missing:accept_bidwatch_invitation'));
+});
+
 test('assessment blocks missing schema objects, public grants and unsafe legacy references', () => {
   const report = readyReport();
   report.schema.tables[0].exists = false;
@@ -166,6 +187,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   report.schema.tables[2].authenticatedColumnAccess = true;
   report.schema.missingIndexes = ['required_index'];
   report.schema.missingConstraints = ['required_constraint'];
+  report.schema.missingFunctions = ['create_bidwatch_organisation'];
   report.legacy.importedTenderScopeMismatch = 1;
   report.legacy.sourceRunOnlySourceCount = 1;
   const result = assessPreflight(report);
@@ -177,6 +199,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   assert.ok(result.blockers.includes('unexpected_anon_or_authenticated_grant:procurement_source_observations'));
   assert.ok(result.blockers.includes('index_missing:required_index'));
   assert.ok(result.blockers.includes('constraint_missing:required_constraint'));
+  assert.ok(result.blockers.includes('function_missing:create_bidwatch_organisation'));
   assert.ok(result.blockers.includes('imported_tender_scope_mismatch'));
   assert.ok(result.blockers.includes('source_run_only_sources_require_validation'));
 });
