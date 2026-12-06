@@ -54,7 +54,17 @@ For `PHASE2_PREFLIGHT_ORGANISATION_ID`, enter the UUID of the existing organisat
 
 The workflow also expects the existing `RENDER_DEPLOY_HOOK_URL` secret for the eventual deploy step. Do not change or test that hook as part of secret setup.
 
-**Expected behaviour:** adding these secrets alone does not run anything. Pull-request CI continues to run tests and skips Render deployment. On a future, separately approved `APPROVED DEPLOY:` push to `main`, the workflow checks the exact commit, runs the read-only preflight, and calls Render only if the preflight reports `assessment.schemaReady: true`. A missing/invalid secret or any schema blocker fails before the Render hook. This check is not authorization to apply migrations or run a backfill.
+**How to run a preflight without deploying:** after the authorized administrator has configured the secrets and the owner has explicitly authorized a read-only production inspection, open the repository's **Actions → BidWatch CI → Run workflow**, select branch `main`, and run it. This manual run executes the repository checks and isolated local Supabase tests, then runs the production schema preflight. The Render deploy job is restricted to an approved `push` event and is skipped for `workflow_dispatch`; the manual preflight cannot invoke the Render hook.
+
+**Expected behaviour:**
+- Adding these secrets alone does not run anything.
+- Pull-request CI runs tests and skips the production preflight and Render deployment.
+- The manual `workflow_dispatch` path on `main` runs the read-only production preflight and never deploys.
+- A successful schema-preflight job means only that the schema checks passed for the exact checked-out SHA. Review the JSON report's `assessment.blockers` separately: data readiness and restore rehearsal remain false, and separate migration/backfill/deployment approvals remain required.
+- On a future, separately approved `APPROVED DEPLOY:` push to `main`, the same preflight runs before Render. Render is called only if it succeeds and reports `assessment.schemaReady: true`.
+- A missing/invalid secret, connection error, SHA mismatch or schema blocker fails before the Render hook.
+
+Neither adding secrets nor running the manual read-only preflight authorizes a migration, backfill or deployment.
 
 This gate only establishes schema readiness. It does not prove data readiness, restore readiness, backfill completion, or authorization to deploy. The separate approvals and operational gates above remain mandatory.
 
