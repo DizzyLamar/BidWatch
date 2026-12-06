@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createManepsJobQueue, type ClaimedManepsJob } from '../backend/maneps-job-queue';
+import { createManepsJobQueue, isManepsQueueUnavailableError, type ClaimedManepsJob } from '../backend/maneps-job-queue';
 import { canMarkSourceRecordsMissing } from '../backend/opportunity-discovery';
 
 function mockClient(handler: (name: string, args: Record<string, unknown>) => unknown) {
@@ -94,4 +94,12 @@ test('scan lease acquisition is bounded and release is token-scoped', async () =
 test('missing Supabase client fails closed', async () => {
   const queue = createManepsJobQueue(null);
   await assert.rejects(() => queue.claim(), /Supabase is not configured/);
+});
+
+test('only missing queue schema/configuration errors permit legacy fallback', () => {
+  assert.equal(isManepsQueueUnavailableError(new Error('Supabase is not configured.')), true);
+  assert.equal(isManepsQueueUnavailableError(Object.assign(new Error('Could not find function'), { code: 'PGRST202' })), true);
+  assert.equal(isManepsQueueUnavailableError(Object.assign(new Error('relation missing'), { code: '42P01' })), true);
+  assert.equal(isManepsQueueUnavailableError(Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })), false);
+  assert.equal(isManepsQueueUnavailableError(new Error('timeout')), false);
 });
