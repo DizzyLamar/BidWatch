@@ -50,8 +50,11 @@ Apply only the following repository migrations, in timestamp order, after the re
 2. `20261119070000_phase2b_source_observation_seed_method.sql` — permits the explicit `source_observation_seed` match method used by the legacy seed path.
 3. `20261119071000_phase2b_backfill_checkpoints.sql` — creates the durable run and per-record checkpoint ledger.
 4. `20261129033000_phase2c_tenant_opportunity_lifecycle.sql` — adds the tenant-scoped lifecycle event table, composite parent relationship, and append-only enforcement.
+5. `20261129100000_self_service_organisation_provisioning.sql` — adds organisation profile fields, the organisation subscription foundation, and the service-role-only `create_bidwatch_organisation` RPC.
+6. `20261129103000_secure_invitation_acceptance.sql` — adds the service-role-only `accept_bidwatch_invitation` RPC for verified, single-use invitation acceptance.
+7. `20261130131407_maneps_resumable_detail_queue.sql` — adds the MANEPS detail-job and scan-lease tables plus enqueue, claim, complete, fail, acquire-lease and release-lease RPCs.
 
-Do not reorder, squash, edit, or selectively omit these migrations during production execution. Confirm the migration history after each file before proceeding to the next. Each migration is transaction-wrapped; a failed migration must be investigated before retrying. Do not manually mark a migration as applied.
+Do not reorder, squash, edit, or selectively omit these seven migrations during production execution. The preflight must report all seven versions as applied and all required tables, indexes, constraints and RPCs present before schema readiness can pass. Confirm the migration history after each file before proceeding to the next. Each migration is transaction-wrapped; a failed migration must be investigated before retrying. Do not manually mark a migration as applied.
 
 ### Schema verification after each migration
 
@@ -59,6 +62,9 @@ Do not reorder, squash, edit, or selectively omit these migrations during produc
 - After step 2, confirm the source-link method constraint includes `source_observation_seed`.
 - After step 3, confirm `legacy_opportunity_backfill_runs` and `legacy_opportunity_backfill_records` exist, with RLS enabled and no browser-role grants.
 - After step 4, confirm `organisation_opportunity_events` exists, its parent FK includes both organisation and opportunity IDs, and its update/delete rejection trigger is present.
+- After step 5, confirm `organisation_subscriptions` exists with RLS enabled and browser roles revoked, and `create_bidwatch_organisation(uuid, text, text, text, text, text)` exists with execute granted only to `service_role`.
+- After step 6, confirm `accept_bidwatch_invitation(uuid, uuid)` exists with execute granted only to `service_role`.
+- After step 7, confirm `procurement_source_jobs` and `procurement_source_scan_leases` exist with RLS enabled and browser roles revoked; verify all six queue/lease RPCs exist and are executable only by `service_role`.
 
 For all Phase 2 tables, verify RLS is enabled. Verify `anon` and `authenticated` have no table privileges. Verify service-role access is limited to the grants defined in the migrations; in particular, observation versions and lifecycle events are append-only for the application service.
 
