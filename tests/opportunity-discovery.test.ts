@@ -213,7 +213,7 @@ test('scan results apply the same industry filter without changing source extrac
     message: 'Fetched 10 records.',
   };
   const [filtered] = filterOpportunitySourceResultsForIndustry([result], 'Cybersecurity');
-  assert.deepEqual(filtered.notices.map(item => item.id), ['cyber']);
+  assert.deepEqual(filtered.notices.map(item => (item as OpportunityUpdate).id), ['cyber']);
   assert.equal(filtered.fetchedCount, 10);
   assert.equal(filtered.parsedCount, 10);
   assert.equal(filtered.relevantCount, 1);
