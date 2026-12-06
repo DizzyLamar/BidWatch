@@ -185,6 +185,7 @@ The remediation branch has since been updated beyond the original baseline asses
 - The Render deploy job now runs a read-only preflight against the exact commit before invoking the deploy hook. Missing credentials, connection failures, SHA mismatch or `schemaReady:false` stop the job.
 - The GitHub Actions workflows for the latest branch commit were observed as pending at the time of this update. No successful run is claimed.
 - No production database connection, migration, backfill, Render deployment, or manual production workflow dispatch was performed as part of this remediation.
+- Six unnecessary Phase 1 migration filename/version changes from the original review branch were reverted. The original migration paths and version IDs are preserved.
 - Current-head GitHub Actions run `47641433589` passed all jobs, including the corrected local Supabase tenant integration suite; Render deployment was skipped as expected for a pull request.
 - Phase 2C verification run `47641433439` passed both its local Supabase integration and typecheck/build/unit-test jobs.
 - F4 integration coverage now includes verified/unverified organisation creation and invitation success, replay, expiry, email mismatch and suspended-organisation rejection.
@@ -225,7 +226,7 @@ Full detail and remediation are in `findings-and-remediation.md`. Summary:
 
 1. The historical applied-migration list is accurate as of the last production inspection.
 2. No out-of-band schema changes were applied to production after that inspection.
-3. The staged Nov-17→Nov-18 migration renames are intended release hygiene; they change only filenames and a trailing semicolon (`git diff --cached`).
+3. The six Phase 1 migration filenames in the remediation branch retain their original version IDs. Proposed Nov-17→Nov-18 renames were reverted because they could make previously applied migrations appear pending.
 4. Local Supabase integration tests exercise the same migration files that would be applied to production.
 
 If any assumption is false, the verdict remains BLOCKED; it may become more severe.
@@ -248,7 +249,7 @@ If any assumption is false, the verdict remains BLOCKED; it may become more seve
 ```text
 git rev-parse --short HEAD            # f4381df
 git branch --show-current             # main
-git status --short                    # 6 staged renames only
+git status --short                    # historical baseline snapshot: 6 staged rename proposals; reverted in remediation branch
 npm run typecheck                     # pass
 npm test                              # 122 pass + verify-repo pass
 npm run build                         # pass
