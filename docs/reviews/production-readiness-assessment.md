@@ -5,7 +5,7 @@
 | Assessment date | 2026-12-06 |
 | Repository | `DizzyLamar/BidWatch` |
 | Review baseline | `main` / `f4381df` |
-| Remediation branch | `fix/phase2-preflight-schema-coverage` / `51f5b5e` |
+| Remediation branch | `fix/phase2-preflight-schema-coverage` (see PR #36 for current head) |
 | Method | Read-only static review, local build/test execution |
 | Overall verdict | **BLOCKED — not production-ready** |
 | Production changes performed | **None** |
