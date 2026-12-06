@@ -40,11 +40,11 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
-| 1.1 | Working tree contains only intended changes | **PARTIAL** | Six staged renames only; not committed |
-| 1.2 | `npm run typecheck` passes | **PASS** | Verified locally |
-| 1.3 | `npm test` passes | **PASS** | 122/122 + `verify-repo.mjs` |
-| 1.4 | `npm run build` succeeds | **PASS** | Verified locally |
-| 1.5 | Release commit is tagged/identified by SHA | **UNVERIFIED** | Preflight refuses dirty tree (F7) |
+| 1.1 | CI checks a clean committed release tree | **PASS** | GitHub Actions checked out the PR commit; local preflight separately refuses dirty trees |
+| 1.2 | `npm run typecheck` passes | **PASS** | Current-head GitHub Actions run `47641433589` |
+| 1.3 | `npm test` passes | **PASS** | Current-head GitHub Actions run `47641433589` repository verification job |
+| 1.4 | `npm run build` succeeds | **PASS** | Current-head GitHub Actions run `47641433589` |
+| 1.5 | Release commit is tagged/identified by SHA | **PASS for PR validation** | Exact PR head SHA `41f257986a610c2ba03073c5942fd1e01c936239`; production release tag/approval remains separate |
 | 1.6 | Migration filenames follow timestamp order | **PASS** | Verified |
 
 ---
@@ -53,9 +53,9 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
-| 2.1 | Preflight covers all seven pending migrations | **IMPLEMENTED — CI PENDING** | All seven versions added to `REQUIRED_MIGRATIONS`; F1 |
-| 2.2 | Preflight covers all new tables | **IMPLEMENTED — CI PENDING** | Subscription and two MANEPS queue tables added; F1 |
-| 2.3 | Preflight asserts required functions exist | **IMPLEMENTED — CI PENDING** | Nine exact RPC signatures plus the lifecycle trigger function/trigger, all 17 indexes and all 68 explicitly named constraints plus four generated key constraints checked; F1 |
+| 2.1 | Preflight covers all seven pending migrations | **PASS — CODE/CI** | All seven versions included; preflight regression suite passed in current-head CI; F1 |
+| 2.2 | Preflight covers all new tables | **PASS — CODE/CI** | All 14 tables included; regression suite passed; F1 |
+| 2.3 | Preflight asserts required functions exist | **PASS — CODE/CI** | Ten exact function signatures including trigger function, append-only trigger, 17 indexes, 68 named constraints and four generated key constraints; regression suite passed; F1 |
 | 2.4 | Preflight reports `schemaReady: true` for release commit | **UNVERIFIED** | Must run corrected preflight against an approved read-only target for exact release SHA |
 | 2.5 | Production migration ledger matches expected set | **UNVERIFIED** | No production read |
 | 2.6 | Production RLS/grant state matches migrations | **UNVERIFIED** | No production read |
@@ -84,12 +84,12 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
-| 4.1 | Organisation creation path tested against pending RPC | **IMPLEMENTED — CI PENDING** | Local integration tests cover verified-user provisioning and reject unverified identities; verify owner role, membership, profile and free subscription; F4 |
-| 4.2 | Invitation acceptance path tested against pending RPC | **IMPLEMENTED — CI PENDING** | HTTP success, replay, expiry, verified-email mismatch and suspended-organisation rejection covered; F4 |
+| 4.1 | Organisation creation path tested against pending RPC | **PASS — INTEGRATION CI** | Verified-user provisioning and unverified-user rejection passed in current-head local Supabase integration job; F4 |
+| 4.2 | Invitation acceptance path tested against pending RPC | **PASS — INTEGRATION CI** | HTTP success, replay, expiry, verified-email mismatch and suspended-organisation rejection passed; F4 |
 | 4.3 | Lifecycle RPC covered by tests | **PASS** | `tests/tenant-opportunity-lifecycle.test.ts` |
 | 4.4 | MANePS queue RPCs covered by tests | **PASS** | `tests/maneps-job-queue.*` |
 | 4.5 | Queue fallback preserves records on failure | **PASS** | `canMarkSourceRecordsMissing` verified |
-| 4.6 | Opportunity persistence safe above 2,000 records | **IMPLEMENTED — CI PENDING** | Cursor-paginated inventory and 2,001-row integration regression test; F5 |
+| 4.6 | Opportunity persistence safe above 2,000 records | **PASS — INTEGRATION CI** | Cursor-paginated inventory; 2,001-row regression test passed in current-head local Supabase job; F5 |
 | 4.7 | Billing/plan enforcement consistent with schema | **FAIL** | `organisation_subscriptions` unused; F6 |
 
 ---
@@ -114,7 +114,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 |---|---|---|---|
 | 6.1 | CI runs typecheck/build/tests/local integration | **PASS** | `ci.yml` |
 | 6.2 | Deployment gated on tests | **PASS** | `deploy` needs `[verify, tenant-integration]` |
-| 6.3 | Deployment gated on schema readiness | **IMPLEMENTED — CI PENDING** | Read-only preflight runs before Render hook, bound to exact `github.sha`; missing secrets or `schemaReady:false` fail closed; F2 |
+| 6.3 | Deployment gated on schema readiness | **PASS — WORKFLOW VALIDATED; PROD PREFLIGHT PENDING** | Workflow source reviewed; PR CI passed; Render deploy skipped on PR. Secret configuration and exact-SHA read-only production preflight remain unverified; F2 |
 | 6.4 | No workflow applies production migrations | **PASS** | Verified; intentional |
 | 6.5 | Render auto-deploy disabled | **PASS** | `render.yaml` |
 | 6.6 | Scheduled jobs match `cron.json` | **PASS** | Three workflows verified |
@@ -129,7 +129,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 |---|---|---|---|
 | 7.1 | Runbook lists all seven pending migrations | **IMPLEMENTED — REVIEW PENDING** | Runbook now lists all seven and adds object verification steps; F3 |
 | 7.2 | Runbook disposition remains BLOCKED until rehearsal | **PASS** | L18 |
-| 7.3 | Preflight instructions match corrected checks | **IMPLEMENTED — REVIEW PENDING** | Runbook now documents preflight secrets, exact-SHA binding and fail-closed deployment behaviour; CI pending |
+| 7.3 | Preflight instructions match corrected checks | **PASS — DOCUMENTED; REVIEW PENDING** | Runbook documents preflight secrets, exact-SHA binding and fail-closed deployment behaviour |
 | 7.4 | Rollback procedure documented and rehearsed | **UNVERIFIED** | Restore-based only |
 | 7.5 | On-call and escalation contacts current | **UNVERIFIED** | Not inspected |
 
@@ -156,8 +156,8 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 A production release may proceed only when:
 
-1. F1 and F3 remediation in `fix/phase2-preflight-schema-coverage` passes CI and is reviewed; F2 and F4 remain open.
-2. F5 is either fixed or explicitly accepted with a documented trigger threshold.
+1. F1–F5 code remediation in `fix/phase2-preflight-schema-coverage` passes current-head CI and receives independent review; F2 still requires secret-configuration confirmation and an approved read-only production preflight.
+2. F6 billing/plan enforcement is explicitly accepted as out of scope for this schema release, or implemented separately with tests.
 3. The restore rehearsal is verified.
 4. The corrected preflight reports `schemaReady: true` for the release SHA against an approved read-only target.
 5. All mandatory gates above are PASS.
@@ -183,11 +183,9 @@ A production release may proceed only when:
 
 | Blocker | Related finding |
 |---|---|
-| Preflight incomplete | F1 |
-| Deployment not schema-gated | F2 |
-| Runbook stale | F3 |
-| No org/invite tests | F4 |
-| Persistence >2,000-record scaling | F5 |
+| Production schema state not yet checked by exact-SHA preflight | F1/F2 |
+| Runbook update awaits review | F3 |
+| Subscription billing enforcement not implemented (documented scope limitation) | F6 |
 | Subscriptions unused | F6 |
 | Preflight dirty-tree process gap | F7 |
 | Restore rehearsal unverified | Gate 3.5 |
