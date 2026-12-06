@@ -68,8 +68,8 @@ Do not run the corrected preflight against production without explicit read-only
 ## F2 — Deployment is not gated on schema readiness
 
 **Severity:** High
-**Status:** Implemented in remediation branch; CI pending
-**Evidence class:** Verified in workflow source; execution not yet verified
+**Status:** Implemented; current-head CI passed; production configuration/read-only preflight pending
+**Evidence class:** Workflow source and GitHub Actions execution verified
 
 **Evidence**
 
@@ -133,7 +133,7 @@ An operator following the runbook would apply an incomplete schema, then deploy 
 ## F4 — Incomplete tests for organisation provisioning and invitation acceptance
 
 **Severity:** Medium
-**Status:** Remediated in branch; CI pending
+**Status:** Remediated; current-head CI passed
 **Evidence class:** Verified
 
 **Evidence**
@@ -148,10 +148,10 @@ An operator following the runbook would apply an incomplete schema, then deploy 
 
 The branch now covers organisation provisioning success and unverified-user rejection, plus invitation acceptance success, replay rejection, expiry, verified-email mismatch and suspended-organisation rejection.
 
-**Verification required**
+**Verification result**
 
-- Confirm the updated local-Supabase integration suite passes in GitHub Actions.
-- These cases use only the disposable local Supabase stack and explicitly restrict direct SQL fixture changes to localhost.
+- Current-head GitHub Actions run `47641433589`: local Supabase tenant-isolation job passed, including real Auth and PostgREST integration tests.
+- The unverified-identity fixture is restricted to localhost and now clears only the writable `email_confirmed_at` column.
 
 ---
 
@@ -185,9 +185,9 @@ The historical baseline was far below this threshold, so the defect is latent, n
 - Preserve the existing `canMarkSourceRecordsMissing` gating, so incomplete/failed snapshots still cannot mark records as missing.
 - Add a local-Supabase integration case with 2,001 tenant records. It places both a matching and a stale record beyond the first page, then asserts the matching row is updated without a duplicate and the omitted row is marked `not-seen`.
 
-**Verification still required**
+**Verification result**
 
-- The updated local integration test must pass in GitHub Actions.
+- Current-head GitHub Actions run `47641433589`: local Supabase tenant-isolation job passed, including the 2,001-record reconciliation regression test.
 
 **Tests**
 
