@@ -45,7 +45,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 | 1.3 | `npm test` passes | **PASS** | Current-head GitHub Actions run `47641433589` repository verification job |
 | 1.4 | `npm run build` succeeds | **PASS** | Current-head GitHub Actions run `47641433589` |
 | 1.5 | Release commit is tagged/identified by SHA | **PASS for PR validation** | Exact PR head SHA `41f257986a610c2ba03073c5942fd1e01c936239`; production release tag/approval remains separate |
-| 1.6 | Migration filenames follow timestamp order | **PASS** | Verified |
+| 1.6 | Existing Phase 1 migration version IDs preserved | **PASS** | Six unnecessary filename/version renames from the initial review branch were reverted; Phase 1 IDs remain unchanged and precede Phase 2 timestamps |
 
 ---
 
@@ -90,7 +90,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 | 4.4 | MANePS queue RPCs covered by tests | **PASS** | `tests/maneps-job-queue.*` |
 | 4.5 | Queue fallback preserves records on failure | **PASS** | `canMarkSourceRecordsMissing` verified |
 | 4.6 | Opportunity persistence safe above 2,000 records | **PASS — INTEGRATION CI** | Cursor-paginated inventory; 2,001-row regression test passed in current-head local Supabase job; F5 |
-| 4.7 | Billing/plan enforcement consistent with schema | **FAIL** | `organisation_subscriptions` unused; F6 |
+| 4.7 | Billing/plan enforcement consistent with schema | **DECISION REQUIRED** | `organisation_subscriptions` is a free/active foundation only; confirm billing enforcement is out of scope for this schema release; F6 |
 
 ---
 
