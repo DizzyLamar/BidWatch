@@ -67,36 +67,38 @@ Do not run the corrected preflight against production without explicit read-only
 ## F2 — Deployment is not gated on schema readiness
 
 **Severity:** High
-**Status:** Open
-**Evidence class:** Verified
+**Status:** Implemented in remediation branch; CI pending
+**Evidence class:** Verified in workflow source; execution not yet verified
 
 **Evidence**
 
-- `.github/workflows/ci.yml` L109–145: `deploy` job `needs: [verify, tenant-integration]` and is conditioned only on `github.ref == 'refs/heads/main'` and a commit message starting with `APPROVED DEPLOY: ` (L111).
-- No workflow step applies migrations or calls `scripts/phase-2-production-preflight.ts`.
-- `render.yaml` sets `autoDeployTrigger: off`, so deploys occur only through this hook.
-- Application code already calls pending RPCs (F1 evidence).
+- `.github/workflows/ci.yml` deploy job still requires both repository verification and local tenant integration, and still requires the explicit `APPROVED DEPLOY:` commit prefix.
+- Before the Render deploy hook, the job now checks out the exact release commit, installs the PostgreSQL client and Node dependencies, and runs `scripts/phase-2-production-preflight.ts`.
+- The preflight is bound to the exact `github.sha`; the workflow independently compares the report SHA with `GITHUB_SHA`.
+- The gate requires the production database URL and legacy organisation UUID in GitHub Actions secrets. Missing or invalid secrets fail closed.
+- The gate requires `assessment.schemaReady === true`. It does not apply migrations or backfill data.
+- `render.yaml` continues to disable Render auto-deploy.
 
-**Impact**
+**Impact addressed**
 
-A commit whose tests pass against local Supabase could deploy application code to Render before the production schema is migrated. The organisation and invitation flows would fail at runtime, and the queue would silently degrade.
+A passing local test suite is no longer sufficient to trigger Render. A deployment is blocked if the production schema is missing any required migration, table, index, constraint, RPC, RLS setting or browser-role grant check, or if the preflight cannot run.
 
-**Smallest correction**
+**Remediation implemented**
 
-Choose one of:
+- Add a read-only production preflight step before the Render deploy hook.
+- Bind the preflight to the exact commit being deployed.
+- Fail closed on missing secrets, connection failure, SHA mismatch or `schemaReady: false`.
+- Keep production migration and backfill execution out of CI.
 
-- **Preferred:** make deployment depend on a successful, approved preflight artifact (for example, a required check that runs the read-only preflight and fails the deploy when `schemaReady` is false).
-- **Minimum:** add an explicit deploy-runbook step that requires a documented `schemaReady: true` preflight result for the same commit before the `APPROVED DEPLOY:` commit is pushed.
+**Verification still required**
 
-Do not add automated production migrations to CI without a separate approved design.
-
-**Tests**
-
-- Pipeline test or documented check that `deploy` cannot run when the preflight result is stale or missing.
+- Confirm the repository has the Actions secrets `PHASE2_PREFLIGHT_DATABASE_URL` and `PHASE2_PREFLIGHT_ORGANISATION_ID` configured without exposing their values.
+- Confirm CI parses and runs the workflow.
+- A future explicitly approved deployment must demonstrate the gate blocks on a missing/stale schema and proceeds only on a matching `schemaReady: true` result.
 
 **Rollout guard**
 
-Changing workflow conditions or environment rules is explicitly out of scope for this assessment and requires separate approval.
+The workflow change is confined to the draft PR. No production workflow was manually dispatched and no Render deploy hook was called.
 
 ---
 
