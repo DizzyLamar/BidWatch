@@ -217,6 +217,9 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /has_function_privilege\('service_role'/);
   assert.match(sql, /has_function_privilege\('anon'/);
   assert.match(sql, /has_function_privilege\('authenticated'/);
+  assert.match(sql, /'TRUNCATE'/);
+  assert.match(sql, /'REFERENCES'/);
+  assert.match(sql, /'TRIGGER'/);
   assert.match(sql, /pi\.indisvalid/);
   assert.match(sql, /pi\.indisready/);
   assert.match(sql, /pc\.convalidated/);
