@@ -891,8 +891,17 @@ export async function persistOpportunityUpdates(
   scanType: 'scheduled' | 'manual' = 'manual',
   options: { recordSourceRuns?: boolean } = {},
 ) {
-  const existing = await db.list<OpportunityUpdate & { sourceStatus?: string; sourceMissingAt?: string | null }>('opportunity_updates', { limit: 2000 });
-  const byKey = new Map(existing.items.map(item => [updateKey(item), item]));
+  const existingItems: Array<OpportunityUpdate & { sourceStatus?: string; sourceMissingAt?: string | null }> = [];
+  let cursor: { createdAt: string; id: string } | undefined;
+  do {
+    const page = await db.listPage<OpportunityUpdate & { sourceStatus?: string; sourceMissingAt?: string | null }>(
+      'opportunity_updates',
+      { limit: 999, ...(cursor ? { cursor } : {}) },
+    );
+    existingItems.push(...page.items);
+    cursor = page.nextCursor || undefined;
+  } while (cursor);
+  const byKey = new Map(existingItems.map(item => [updateKey(item), item]));
   const timestamp = new Date().toISOString();
 
   for (const result of results) {
@@ -952,7 +961,7 @@ export async function persistOpportunityUpdates(
     // Never delete or dismiss it automatically: a source can temporarily omit
     // records, and the bid history must remain auditable.
     if (canMarkSourceRecordsMissing(result)) {
-      for (const current of existing.items.filter(item => item.sourceId === result.sourceId)) {
+      for (const current of existingItems.filter(item => item.sourceId === result.sourceId)) {
         const key = updateKey(current);
         if (seenKeys.has(key)) continue;
         if ((current as any).sourceStatus === 'not-seen') continue;
