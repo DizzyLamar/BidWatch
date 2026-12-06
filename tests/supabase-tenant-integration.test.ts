@@ -277,6 +277,105 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       });
     }
 
+    await t.test('opportunity reconciliation paginates beyond 2,000 tenant records', async () => {
+      const sourceId = 'pagination-' + suffix;
+      const oldCreatedAt = new Date(Date.now() - 10 * 86400000).toISOString();
+      const recentCreatedAt = new Date(Date.now() - 86400000).toISOString();
+      const baseRecord = {
+        title: 'Pagination fixture notice',
+        organisation: 'Pagination Test Buyer',
+        source: 'Pagination Test Source',
+        sourceUrl: 'https://example.test/notices',
+        matchedTerms: [],
+        state: 'new',
+        firstSeenAt: oldCreatedAt,
+        lastSeenAt: oldCreatedAt,
+        sourceStatus: 'active',
+      };
+      const rows = [
+        {
+          table_name: 'opportunity_updates',
+          record: { ...baseRecord, sourceId, reference: 'PAGINATION-MATCH' },
+          scope_type: 'organisation',
+          organisation_id: orgA,
+          created_at: oldCreatedAt,
+        },
+        {
+          table_name: 'opportunity_updates',
+          record: { ...baseRecord, sourceId, reference: 'PAGINATION-STALE' },
+          scope_type: 'organisation',
+          organisation_id: orgA,
+          created_at: oldCreatedAt,
+        },
+        ...Array.from({ length: 1999 }, (_, index) => ({
+          table_name: 'opportunity_updates',
+          record: {
+            ...baseRecord,
+            sourceId: 'history-' + suffix + '-' + index,
+            reference: 'HISTORY-' + index,
+          },
+          scope_type: 'organisation',
+          organisation_id: orgA,
+          created_at: new Date(new Date(recentCreatedAt).getTime() + index).toISOString(),
+        })),
+      ];
+
+      for (let offset = 0; offset < rows.length; offset += 500) {
+        const { error: insertError } = await admin.from('app_records').insert(rows.slice(offset, offset + 500));
+        assert.ifError(insertError);
+      }
+
+      const discovery = await import('../backend/opportunity-discovery');
+      await runtime.withDatabaseScope({ kind: 'organisation', organisationId: orgA }, () =>
+        discovery.persistOpportunityUpdates([{
+          sourceId,
+          source: 'Pagination Test Source',
+          sourceUrl: 'https://example.test/notices',
+          status: 'ok',
+          accessMethod: 'public-page',
+          notices: [{
+            title: 'Updated pagination fixture notice',
+            organisation: 'Pagination Test Buyer',
+            reference: 'PAGINATION-MATCH',
+            sourceId,
+            source: 'Pagination Test Source',
+            sourceUrl: 'https://example.test/notices',
+            matchedTerms: [],
+          }],
+          fetchedCount: 1,
+          parsedCount: 1,
+          relevantCount: 1,
+          failedCount: 0,
+          snapshotComplete: true,
+          durationMs: 1,
+          checkedAt: new Date().toISOString(),
+          message: 'Pagination integration fixture',
+        }], 'manual', { recordSourceRuns: false }),
+      );
+
+      const { count, error: countError } = await admin.from('app_records')
+        .select('id', { count: 'exact', head: true })
+        .eq('table_name', 'opportunity_updates')
+        .eq('organisation_id', orgA);
+      assert.ifError(countError);
+      assert.equal(count, 2001, 'an existing notice outside the first page must be updated, not duplicated');
+
+      const { data: sourceRows, error: sourceRowsError } = await admin.from('app_records')
+        .select('record')
+        .eq('table_name', 'opportunity_updates')
+        .eq('organisation_id', orgA)
+        .contains('record', { sourceId });
+      assert.ifError(sourceRowsError);
+      assert.equal(sourceRows?.length, 2);
+      const matched = sourceRows!.find(row => row.record.reference === 'PAGINATION-MATCH');
+      const stale = sourceRows!.find(row => row.record.reference === 'PAGINATION-STALE');
+      assert.ok(matched);
+      assert.ok(stale);
+      assert.equal(matched.record.title, 'Updated pagination fixture notice');
+      assert.equal(matched.record.sourceStatus, 'active');
+      assert.equal(stale.record.sourceStatus, 'not-seen', 'an older omitted record must be reconciled from later pages');
+    });
+
     await t.test('self-service organisation creation provisions the owner, profile and free subscription', async () => {
       const newOwner = await createIdentity('self-service-owner');
       const response = await apiRequest(newOwner, undefined, '/api/organisations', {
