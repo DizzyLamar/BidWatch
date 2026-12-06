@@ -661,7 +661,10 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
       .filter((job): job is NonNullable<typeof job> => Boolean(job && job.status === 'completed' && job.detail_payload));
     const failedJobs = jobs.filter(job => job.status === 'dead').length;
     const allDetailsComplete = externalIds.length === jobs.length
-      && externalIds.every(id => byExternalId.get(id)?.status === 'completed');
+      && externalIds.every(id => {
+        const job = byExternalId.get(id);
+        return job?.status === 'completed' && Boolean(job.detail_payload);
+      });
     const snapshotComplete = indexComplete && invalidIndexRecords === 0 && allDetailsComplete;
     const notices = completed.flatMap(job =>
       extractOcdsCandidates(job.detail_payload)
