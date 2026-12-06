@@ -36,8 +36,8 @@
 
 - `REQUIRED_MIGRATIONS` now contains all seven pending versions in timestamp order.
 - `REQUIRED_TABLES` now includes `organisation_subscriptions`, `procurement_source_jobs`, and `procurement_source_scan_leases`.
-- `REQUIRED_FUNCTIONS` now checks the nine application-facing lifecycle, organisation, invitation, queue and lease RPC names in `public.pg_proc`.
-- `schemaReady` fails closed on any missing required function, and the JSON report includes `schema.missingFunctions`.
+- `REQUIRED_FUNCTIONS` now checks the nine exact application-facing lifecycle, organisation, invitation, queue and lease RPC signatures with `to_regprocedure`.
+- `schemaReady` fails closed on any missing required function, and the JSON report includes `schema.missingFunctions`. The required queue indexes and queue/subscription constraints are also included in the schema checks.
 - `tests/phase-2-production-preflight.test.ts` now covers a missing pending migration and a missing RPC.
 
 The preflight is still a read-only inspection only. This change has not been run against production.
