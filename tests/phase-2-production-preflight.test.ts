@@ -152,6 +152,7 @@ function readyReport() {
       missingIndexes: [] as string[],
       missingConstraints: [] as string[],
       missingFunctions: [] as string[],
+      missingTriggers: [] as string[],
     },
     legacy: {
       updatesNotOrganisationScoped: 0,
@@ -210,6 +211,8 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /legacy-bidwatch-workspace/);
   assert.match(sql, /sourceRunOnlySourceCount/);
   assert.match(sql, /missingFunctions/);
+  assert.match(sql, /missingTriggers/);
+  assert.match(sql, /organisation_opportunity_events_append_only/);
   assert.match(sql, /public\.create_bidwatch_organisation\(uuid,text,text,text,text,text\)/);
   assert.match(sql, /public\.accept_bidwatch_invitation\(uuid,uuid\)/);
   assert.match(sql, /public\.claim_procurement_source_jobs\(text,integer,integer\)/);
@@ -220,6 +223,7 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   for (const tableName of tableNames) assert.ok(sql.includes(tableName), `missing table check: ${tableName}`);
   for (const indexName of indexNames) assert.ok(sql.includes(indexName), `missing index check: ${indexName}`);
   for (const constraintName of constraintNames) assert.ok(sql.includes(constraintName), `missing constraint check: ${constraintName}`);
+  for (const triggerName of ['organisation_opportunity_events_append_only']) assert.ok(sql.includes(triggerName), `missing trigger check: ${triggerName}`);
   for (const signature of [
     'public.manage_organisation_opportunity(text,uuid,uuid,uuid,uuid,text,uuid,jsonb,text)',
     'public.create_bidwatch_organisation(uuid,text,text,text,text,text)',
@@ -274,6 +278,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   report.schema.missingIndexes = ['required_index'];
   report.schema.missingConstraints = ['required_constraint'];
   report.schema.missingFunctions = ['public.create_bidwatch_organisation(uuid,text,text,text,text,text)'];
+  report.schema.missingTriggers = ['organisation_opportunity_events_append_only'];
   report.legacy.importedTenderScopeMismatch = 1;
   report.legacy.sourceRunOnlySourceCount = 1;
   const result = assessPreflight(report);
@@ -286,6 +291,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   assert.ok(result.blockers.includes('index_missing:required_index'));
   assert.ok(result.blockers.includes('constraint_missing:required_constraint'));
   assert.ok(result.blockers.includes('function_missing:public.create_bidwatch_organisation(uuid,text,text,text,text,text)'));
+  assert.ok(result.blockers.includes('trigger_missing:organisation_opportunity_events_append_only'));
   assert.ok(result.blockers.includes('imported_tender_scope_mismatch'));
   assert.ok(result.blockers.includes('source_run_only_sources_require_validation'));
 });
