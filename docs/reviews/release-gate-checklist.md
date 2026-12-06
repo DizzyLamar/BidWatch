@@ -55,7 +55,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 |---|---|---|---|
 | 2.1 | Preflight covers all seven pending migrations | **IMPLEMENTED — CI PENDING** | All seven versions added to `REQUIRED_MIGRATIONS`; F1 |
 | 2.2 | Preflight covers all new tables | **IMPLEMENTED — CI PENDING** | Subscription and two MANEPS queue tables added; F1 |
-| 2.3 | Preflight asserts required functions exist | **IMPLEMENTED — CI PENDING** | Nine required public RPC names checked through `pg_proc`; F1 |
+| 2.3 | Preflight asserts required functions exist | **IMPLEMENTED — CI PENDING** | Nine exact public RPC signatures checked through `to_regprocedure`; queue indexes and new constraints included; F1 |
 | 2.4 | Preflight reports `schemaReady: true` for release commit | **UNVERIFIED** | Must run corrected preflight against an approved read-only target for exact release SHA |
 | 2.5 | Production migration ledger matches expected set | **UNVERIFIED** | No production read |
 | 2.6 | Production RLS/grant state matches migrations | **UNVERIFIED** | No production read |
