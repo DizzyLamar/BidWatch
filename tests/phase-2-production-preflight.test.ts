@@ -157,9 +157,9 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /legacy-bidwatch-workspace/);
   assert.match(sql, /sourceRunOnlySourceCount/);
   assert.match(sql, /missingFunctions/);
-  assert.match(sql, /create_bidwatch_organisation/);
-  assert.match(sql, /accept_bidwatch_invitation/);
-  assert.match(sql, /claim_procurement_source_jobs/);
+  assert.match(sql, /public\.create_bidwatch_organisation\(uuid,text,text,text,text,text\)/);
+  assert.match(sql, /public\.accept_bidwatch_invitation\(uuid,uuid\)/);
+  assert.match(sql, /public\.claim_procurement_source_jobs\(text,integer,integer\)/);
   assert.match(sql, /procurement_source_jobs_pending_idx/);
   assert.match(sql, /procurement_source_jobs_lease_check/);
   assert.match(sql, /organisation_subscriptions_status_check/);
@@ -190,11 +190,11 @@ test('assessment fails closed until restoration and separate approvals exist', (
 test('assessment blocks every pending migration and required RPC when absent', () => {
   const report = readyReport();
   report.migrationVersions = report.migrationVersions.filter(version => version !== '20261129103000');
-  report.schema.missingFunctions = ['accept_bidwatch_invitation'];
+  report.schema.missingFunctions = ['public.accept_bidwatch_invitation(uuid,uuid)'];
   const result = assessPreflight(report);
   assert.equal(result.schemaReady, false);
   assert.ok(result.blockers.includes('migration_not_applied:20261129103000'));
-  assert.ok(result.blockers.includes('function_missing:accept_bidwatch_invitation'));
+  assert.ok(result.blockers.includes('function_missing:public.accept_bidwatch_invitation(uuid,uuid)'));
 });
 
 test('assessment blocks missing schema objects, public grants and unsafe legacy references', () => {
@@ -204,7 +204,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   report.schema.tables[2].authenticatedColumnAccess = true;
   report.schema.missingIndexes = ['required_index'];
   report.schema.missingConstraints = ['required_constraint'];
-  report.schema.missingFunctions = ['create_bidwatch_organisation'];
+  report.schema.missingFunctions = ['public.create_bidwatch_organisation(uuid,text,text,text,text,text)'];
   report.legacy.importedTenderScopeMismatch = 1;
   report.legacy.sourceRunOnlySourceCount = 1;
   const result = assessPreflight(report);
@@ -216,7 +216,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   assert.ok(result.blockers.includes('unexpected_anon_or_authenticated_grant:procurement_source_observations'));
   assert.ok(result.blockers.includes('index_missing:required_index'));
   assert.ok(result.blockers.includes('constraint_missing:required_constraint'));
-  assert.ok(result.blockers.includes('function_missing:create_bidwatch_organisation'));
+  assert.ok(result.blockers.includes('function_missing:public.create_bidwatch_organisation(uuid,text,text,text,text,text)'));
   assert.ok(result.blockers.includes('imported_tender_scope_mismatch'));
   assert.ok(result.blockers.includes('source_run_only_sources_require_validation'));
 });
