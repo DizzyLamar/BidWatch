@@ -41,6 +41,9 @@ const REQUIRED_FUNCTIONS = [
 const REQUIRED_TRIGGERS = [
   'organisation_opportunity_events_append_only',
 ] as const;
+const REQUIRED_SERVICE_ROLE_FUNCTIONS = REQUIRED_FUNCTIONS.filter(
+  signature => signature !== 'public.reject_organisation_opportunity_event_mutation()',
+);
 const REQUIRED_INDEXES = [
   'canonical_opportunity_sources_active_observation_uidx',
   'canonical_opportunity_events_canonical_created_idx',
@@ -217,7 +220,16 @@ SELECT jsonb_build_object(
     'missingIndexes', (
       SELECT coalesce(jsonb_agg(expected.index_name ORDER BY expected.index_name), '[]'::jsonb)
       FROM unnest(ARRAY[${REQUIRED_INDEXES.map(v => "'" + v + "'").join(',')}]) AS expected(index_name)
-      WHERE NOT EXISTS (SELECT 1 FROM pg_indexes i WHERE i.schemaname = 'public' AND i.indexname = expected.index_name)
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM pg_index pi
+        JOIN pg_class idx ON idx.oid = pi.indexrelid
+        JOIN pg_namespace n ON n.oid = idx.relnamespace
+        WHERE n.nspname = 'public'
+          AND idx.relname = expected.index_name
+          AND pi.indisvalid
+          AND pi.indisready
+      )
     ),
     'missingConstraints', (
       SELECT coalesce(jsonb_agg(expected.constraint_name ORDER BY expected.constraint_name), '[]'::jsonb)
@@ -225,13 +237,28 @@ SELECT jsonb_build_object(
       WHERE NOT EXISTS (
         SELECT 1 FROM pg_constraint pc
         JOIN pg_namespace pn ON pn.oid = pc.connamespace
-        WHERE pn.nspname = 'public' AND pc.conname = expected.constraint_name
+        WHERE pn.nspname = 'public'
+          AND pc.conname = expected.constraint_name
+          AND pc.convalidated
       )
     ),
     'missingFunctions', (
       SELECT coalesce(jsonb_agg(expected.function_signature ORDER BY expected.function_signature), '[]'::jsonb)
       FROM unnest(ARRAY[${REQUIRED_FUNCTIONS.map(v => "'" + v + "'").join(',')}]) AS expected(function_signature)
       WHERE to_regprocedure(expected.function_signature) IS NULL
+    ),
+    'invalidFunctionGrants', (
+      SELECT coalesce(jsonb_agg(expected.function_signature ORDER BY expected.function_signature), '[]'::jsonb)
+      FROM unnest(ARRAY[${REQUIRED_FUNCTIONS.map(v => "'" + v + "'").join(',')}]) AS expected(function_signature)
+      WHERE to_regprocedure(expected.function_signature) IS NOT NULL
+        AND (
+          has_function_privilege('anon', to_regprocedure(expected.function_signature), 'EXECUTE')
+          OR has_function_privilege('authenticated', to_regprocedure(expected.function_signature), 'EXECUTE')
+          OR (
+            expected.function_signature = ANY (ARRAY[${REQUIRED_SERVICE_ROLE_FUNCTIONS.map(v => "'" + v + "'").join(',')}])
+            AND NOT has_function_privilege('service_role', to_regprocedure(expected.function_signature), 'EXECUTE')
+          )
+        )
     ),
     'missingTriggers', (
       SELECT coalesce(jsonb_agg(expected.trigger_name ORDER BY expected.trigger_name), '[]'::jsonb)
@@ -402,6 +429,7 @@ export function assessPreflight(report: any) {
   const missingConstraints: string[] = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
   const missingFunctions: string[] = Array.isArray(report.schema?.missingFunctions) ? report.schema.missingFunctions : [...REQUIRED_FUNCTIONS];
   const missingTriggers: string[] = Array.isArray(report.schema?.missingTriggers) ? report.schema.missingTriggers : [...REQUIRED_TRIGGERS];
+  const invalidFunctionGrants: string[] = Array.isArray(report.schema?.invalidFunctionGrants) ? report.schema.invalidFunctionGrants : [...REQUIRED_FUNCTIONS];
   const legacy = report.legacy || {};
   const organisationReady = report.organisation?.legacyWorkspaceMatch === true && report.organisation?.active === true;
   const dataBlockers: string[] = [
@@ -420,7 +448,7 @@ export function assessPreflight(report: any) {
   ];
   const schemaReady = missingMigrations.length === 0 && missingTables.length === 0 &&
     rlsDisabledTables.length === 0 && publicGrants.length === 0 &&
-    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0 && missingTriggers.length === 0;
+    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0 && missingTriggers.length === 0 && invalidFunctionGrants.length === 0;
   const dataChecksClear = dataBlockers.length === 0;
   return {
     schemaReady,
@@ -438,6 +466,7 @@ export function assessPreflight(report: any) {
       ...missingConstraints.map(value => 'constraint_missing:' + value),
       ...missingFunctions.map(value => 'function_missing:' + value),
       ...missingTriggers.map(value => 'trigger_missing:' + value),
+      ...invalidFunctionGrants.map(value => 'function_grants_invalid:' + value),
       ...dataBlockers,
       'full_legacy_dry_run_required_before_backfill',
       'restore_rehearsal_not_verified',
@@ -513,6 +542,7 @@ async function main() {
       missingConstraints: raw.schema.missingConstraints,
       missingFunctions: raw.schema.missingFunctions,
       missingTriggers: raw.schema.missingTriggers,
+      invalidFunctionGrants: raw.schema.invalidFunctionGrants,
     },
     legacy: raw.legacy,
     backfill: {
