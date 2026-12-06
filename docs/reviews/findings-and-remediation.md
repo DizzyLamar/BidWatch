@@ -229,16 +229,15 @@ The runbook and provisioning migration describe this as a subscription foundatio
 **Evidence**
 
 - `scripts/phase-2-production-preflight.ts` L262 `assertRepositoryWorkingTreeClean()` and L346 call site.
-- The current tree has six staged migration renames (`git status --short`), so the guard would reject it.
-- `git diff --cached` shows each rename differs only by a trailing `;` after `commit;`.
+- The original review snapshot contained six proposed Phase 1 migration renames. Those renames have been reverted in the remediation branch so existing migration version IDs remain unchanged.
 
 **Impact**
 
-The preflight must be run from a committed, clean tree. During release preparation, the migration renames can block the preflight until committed. This is a process gap, not a code defect.
+The preflight must be run from a committed, clean tree. This is a deliberate release-integrity requirement, not a defect. The Phase 1 migration filenames and version IDs are preserved.
 
 **Disposition**
 
-This is intentional fail-closed behaviour: the preflight verifies the exact release SHA and refuses to inspect a dirty checkout. The remediation runbook now states that it must run from the clean, committed release checkout. The migration renames are committed in the reviewed branch; CI checks out a clean commit. Existing unit coverage verifies both clean and dirty tree handling. No code change is warranted.
+This is intentional fail-closed behaviour: the preflight verifies the exact release SHA and refuses to inspect a dirty checkout. The runbook requires a clean, committed release checkout. CI checks out a clean commit, and existing unit coverage verifies both clean and dirty tree handling. The proposed Phase 1 filename changes were reverted; no migration version history is rewritten.
 
 ---
 
