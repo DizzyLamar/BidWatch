@@ -42,7 +42,7 @@ function fixture() {
       { id: 'membership-suspended', organisation_id: orgA, user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', role_id: 'role-a', status: 'suspended' },
     ],
     organisations: [
-      { id: orgA, name: 'Workspace A', slug: 'workspace-a', status: 'active' },
+      { id: orgA, name: 'Workspace A', slug: 'workspace-a', status: 'active', industry: 'ICT and technology' },
       { id: orgB, name: 'Workspace B', slug: 'workspace-b', status: 'active' },
     ],
     organisation_roles: [
@@ -97,6 +97,7 @@ test('a verified active membership establishes the selected organisation and rol
 
   assert.equal(result, undefined);
   assert.equal(ctx.organisation?.id, orgA);
+  assert.equal(ctx.organisation?.industry, 'ICT and technology');
   assert.equal(ctx.organisation?.roleId, 'role-a');
   assert.deepEqual(ctx.organisation?.permissions, ['bids.view']);
   assert.deepEqual(appliedScope, { kind: 'organisation', organisationId: orgA, legacyStorage: false });

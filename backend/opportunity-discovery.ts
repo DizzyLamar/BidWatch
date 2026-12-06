@@ -13,7 +13,9 @@ export type RelevanceLevel = 'high' | 'medium' | 'low';
 export type FitLevel = 'direct' | 'partner' | 'peripheral';
 export type CapabilityCategory =
   | 'Software & Development' | 'Cybersecurity' | 'IT Infrastructure' | 'ICT Hardware'
-  | 'IT Support' | 'Telecommunications' | 'Data & Analytics' | 'Digital Services' | 'Consulting';
+  | 'IT Support' | 'Telecommunications' | 'Data & Analytics' | 'Digital Services' | 'Consulting'
+  | 'Physical Security & Access Control' | 'Construction & Engineering'
+  | 'Manufacturing & Industrial' | 'Healthcare & Medical' | 'Education & Training';
 
 type Classification = {
   relevanceScore: number;
@@ -27,14 +29,19 @@ type Classification = {
 
 const CATEGORY_TERMS: Record<CapabilityCategory, string[]> = {
   'Software & Development': ['software development','application development','web development','mobile application','mobile app','software implementation','system development','information system','management information system','mis','erp','crm','api','systems integration','database','web portal','website','digital platform','automation'],
-  Cybersecurity: ['cybersecurity','cyber security','information security','penetration testing','penetration test','vulnerability assessment','security assessment','security audit','soc','siem','endpoint security','edr','xdr','firewall','network security','identity and access management','iam','zero trust','privileged access','mfa','multi-factor authentication','data protection','privacy','digital forensics','incident response','iso 27001','pci dss','dlp','managed detection','managed security','cloud security','access control','biometric','cctv','surveillance','smart gate','truck parking','parking management','stock management system','real time stock management','fleet management','vehicle tracking','pos system','point of sale','electronic records','document management','digital registration','telemetry','iot','radio communication','pabx','public address system','generator monitoring','ups battery'],
+  Cybersecurity: ['cybersecurity','cyber security','information security','penetration testing','penetration test','vulnerability assessment','security assessment','security audit','soc','siem','endpoint security','edr','xdr','firewall','network security','identity and access management','iam','zero trust','privileged access','mfa','multi-factor authentication','data protection','privacy','digital forensics','incident response','iso 27001','pci dss','dlp','managed detection','managed security','cloud security'],
   'IT Infrastructure': ['server','data centre','data center','network','router','switch','wireless','wi-fi','wifi','structured cabling','lan','wan','cloud','backup','disaster recovery','business continuity','ups','virtualization','virtualisation','storage'],
   'ICT Hardware': ['ict equipment','ict devices','computer','computers','desktop','laptop','tablet','printer','scanner','server equipment','storage device','computer accessories','communication gadgets','hardware'],
   'IT Support': ['ict support','it support','technical support','helpdesk','help desk','managed services','maintenance','computer maintenance','software maintenance','hardware maintenance','system administration','repair and maintenance','it consulting'],
   Telecommunications: ['internet services','internet connectivity','connectivity','telecommunications','telecommunication','pabx','voip','voice over ip','communication system'],
   'Data & Analytics': ['data analytics','business intelligence','data management','data warehouse','data collection','dashboard','reporting','gis','geographic information system','artificial intelligence','machine learning','real time stock management system'],
-  'Digital Services': ['digital transformation','digital services','online platform','e-commerce','online system','electronic system','digital platform','online portal'],
+  'Digital Services': ['digital transformation','digital services','online platform','e-commerce','online system','electronic system','digital platform','online portal','fleet management','vehicle tracking','pos system','point of sale','electronic records','document management','digital registration','stock management system'],
   Consulting: ['ict consultancy','it consultancy','technology consulting','ict consulting','cybersecurity consulting','information security consultancy','advisory services','technology advisory'],
+  'Physical Security & Access Control': ['access control system','access control','biometric access','biometric system','cctv','closed circuit television','video surveillance','surveillance system','smart gate','gate barrier','truck parking system','parking access system','security scanner','x-ray baggage scanner','intrusion detection','perimeter security','alarm system','security cameras'],
+  'Construction & Engineering': ['construction works','civil works','civil engineering','building works','building construction','road works','road construction','road rehabilitation','bridge construction','bridges','culverts','water reticulation','water infrastructure','plumbing','painting','roofing','masonry','carpentry','architectural design','quantity surveying','structural engineering','construction supervision','renovation works','rehabilitation works','borehole construction','irrigation scheme'],
+  'Manufacturing & Industrial': ['manufacturing equipment','industrial machinery','production line','processing plant','milling plant','fabrication','machine tools','factory equipment','industrial equipment','plant and machinery','food processing equipment','packaging equipment','agro-processing','textile machinery','welding equipment'],
+  'Healthcare & Medical': ['medical supplies','medical equipment','medicines','pharmaceuticals','pharmaceutical products','vaccine','vaccines','laboratory equipment','diagnostic equipment','hospital equipment','surgical equipment','medical consumables','x-ray equipment','radiology equipment','pathology equipment','blood bank equipment','patient monitoring equipment','clinical equipment'],
+  'Education & Training': ['educational materials','teaching materials','learning materials','textbooks','school furniture','classroom furniture','school supplies','training services','vocational training','e-learning','learning management system','school management system','curriculum development','education technology'],
 };
 
 const SECTION_WEIGHTS: Record<string, number> = { title: 5, description: 3, scope: 4, requirements: 3, category: 3 };
@@ -118,7 +125,7 @@ export function classifyTender(fields: { title: string; description: string; sco
   }).slice(0, 16);
   let relevanceScore = Math.min(100, strongCategories.reduce((sum, [, score]) => sum + score, 0));
   const explicitCyber = strongCategories.some(([category]) => category === 'Cybersecurity');
-  if (constructionHeavy && !explicitCyber && strongCategories.length) relevanceScore = Math.max(0, relevanceScore - 12);
+  if (constructionHeavy && !explicitCyber && !strongCategories.some(([category]) => category === 'Construction & Engineering')) relevanceScore = Math.max(0, relevanceScore - 12);
   const weakContextHits = WEAK_CONTEXT_TERMS.filter(term => sections.some(([, value]) => value.includes(term)));
   if (weakContextHits.length && !strongCategories.length) relevanceScore = 0;
 
@@ -155,7 +162,7 @@ function normalizeCandidate(candidate: Record<string, unknown>, sourceId: string
     matchedTerms: classification.matchedTerms, matchedSections: classification.matchedSections,
     categories: classification.categories, relevanceScore: classification.relevanceScore,
     relevanceLevel: classification.relevanceLevel, fitLevel: classification.fitLevel,
-    classificationReason: classification.reason, classifierVersion: 'rules-v2',
+    classificationReason: classification.reason, classifierVersion: 'rules-v3',
     rawText: normalizedRaw, contentHash: hashContent(normalizedRaw || [title, description, reference].join('|')),
     externalId: externalId || reference || title,
   };
@@ -281,7 +288,51 @@ function linkCandidates(html: string, baseUrl: string) {
   return candidates;
 }
 
-function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[number]) {
+export function extractNextPageUrl(html: string, baseUrl: string): string {
+  for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const attributes = match[1];
+    const href = attributes.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    if (!href) continue;
+    const rel = attributes.match(/\brel\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const ariaLabel = attributes.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const title = attributes.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const className = attributes.match(/\bclass\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+    const linkText = decodeHtml(match[2]).replace(/\s+/g, ' ').trim();
+    const explicitNext = /\bnext\b/i.test(rel + ' ' + ariaLabel + ' ' + title + ' ' + className);
+    const nextText = /^(?:next(?:\s*(?:page|»|›|→|&raquo;))?|older(?:\s+posts?)?|»|›|→)$/i.test(linkText);
+    if (!explicitNext && !nextText) continue;
+    const resolved = absoluteUrl(href, baseUrl);
+    try {
+      if (new URL(resolved).origin === new URL(baseUrl).origin) return resolved;
+    } catch {
+      // Ignore malformed pagination links and keep looking for a valid one.
+    }
+  }
+  return '';
+}
+
+const MAX_PUBLIC_LISTING_PAGES = 3;
+
+async function fetchPublicListingPages(startUrl: string) {
+  const pages: Array<{ url: string; html: string }> = [];
+  const seen = new Set<string>();
+  let nextUrl = startUrl;
+  let failedCount = 0;
+  while (nextUrl && pages.length < MAX_PUBLIC_LISTING_PAGES && !seen.has(nextUrl)) {
+    seen.add(nextUrl);
+    try {
+      const html = await fetchText(nextUrl);
+      pages.push({ url: nextUrl, html });
+      nextUrl = extractNextPageUrl(html, nextUrl);
+    } catch {
+      failedCount += 1;
+      break;
+    }
+  }
+  return { pages, failedCount, hasMore: Boolean(nextUrl && pages.length >= MAX_PUBLIC_LISTING_PAGES) };
+}
+
+function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[number], pageUrl: string = source.url) {
   const candidates: Array<Record<string, unknown>> = [];
   for (const row of extractRows(html)) {
     const joined = row.cells.join(' ');
@@ -295,11 +346,11 @@ function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[numbe
       deadline: extractDeadline(joined),
       description: row.cells.slice(0, 6).join(' — '),
       noticeType: 'Procurement notice',
-      url: absoluteUrl(row.links[0] || '', source.url) || source.url,
+      url: absoluteUrl(row.links[0] || '', pageUrl) || pageUrl,
     });
   }
   if (candidates.length) return candidates;
-  return linkCandidates(html, source.url).map(link => ({
+  return linkCandidates(html, pageUrl).map(link => ({
     title: link.title,
     organisation: '',
     reference: extractReference(link.title),
@@ -309,6 +360,14 @@ function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[numbe
     noticeType: 'Procurement notice',
     url: link.url,
   }));
+}
+
+export function deduplicateSourceNotices(notices: Opportunity[]): Opportunity[] {
+  const unique = new Map<string, Opportunity>();
+  for (const item of notices) {
+    unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
+  }
+  return Array.from(unique.values());
 }
 
 function sourceResult(source: typeof OPPORTUNITY_SOURCES[number], started: number, rawCount: number, parsedCount: number, notices: Opportunity[], failedCount: number, message: string, status: 'ok' | 'error' = 'ok', accessMethod: 'public-page' | 'public-ocds-api' = 'public-page'): OpportunitySourceResult {
@@ -330,10 +389,17 @@ async function scanCareersMalawiPage(
   // REST API so we get the full article body without crawling protected
   // detail pages.
   try {
-    const listingHtml = await fetchText(source.url);
-    const links = linkCandidates(listingHtml, source.url)
-      .filter(link => link.url.startsWith('https://careersmw.com/'))
-      .filter(link => !/\/page\/\d+\/?$|\/category\/|\/tag\//i.test(link.url));
+    const listing = await fetchPublicListingPages(source.url);
+    if (!listing.pages.length) throw new Error('No Careers Malawi listing page could be fetched.');
+    const linksByUrl = new Map<string, { title: string; url: string }>();
+    for (const page of listing.pages) {
+      for (const link of linkCandidates(page.html, page.url)
+        .filter(link => link.url.startsWith('https://careersmw.com/'))
+        .filter(link => !/\/page\/\d+\/?$|\/category\/|\/tag\//i.test(link.url))) {
+        linksByUrl.set(link.url, link);
+      }
+    }
+    const links = Array.from(linksByUrl.values());
 
     const postIds = Array.from(new Set(
       links
@@ -346,7 +412,7 @@ async function scanCareersMalawiPage(
 
     const notices: Opportunity[] = [];
     let parsed = 0;
-    let failed = 0;
+    let failed = listing.failedCount;
 
     // WordPress accepts up to 100 IDs in one request. Batch defensively in
     // case the listing grows beyond that.
@@ -471,26 +537,23 @@ async function scanCareersMalawiPage(
       }
     }
 
-    const unique = new Map<string, Opportunity>();
-    for (const item of notices) {
-      unique.set(
-        (item.reference + '|' + item.url + '|' + item.title).toLowerCase(),
-        item,
-      );
-    }
+    const unique = deduplicateSourceNotices(notices);
 
     return sourceResult(
       source,
       started,
       links.length,
       parsed || links.length,
-      Array.from(unique.values()).slice(0, 100),
+      unique,
       failed,
       'Careers Malawi ' +
         (source.id === 'careersmw-consultancies' ? 'consultancies' : 'tenders') +
         ' listing returned ' + links.length +
-        ' records; WordPress API parsed ' + parsed +
-        '; ' + unique.size +
+        ' unique notice links across ' + listing.pages.length + ' page(s)' +
+        (listing.hasMore ? ' (stopped at the ' + MAX_PUBLIC_LISTING_PAGES + '-page safety cap)' : '') +
+        '; WordPress API parsed ' + parsed +
+        (listing.failedCount ? '; ' + listing.failedCount + ' listing page request(s) failed' : '') +
+        '; ' + unique.length +
         ' matched the technology classifier.',
     );
   } catch (error) {
@@ -513,21 +576,43 @@ async function scanCareersMalawiPage(
 async function scanCareersMalawi(): Promise<OpportunitySourceResult[]> {
   const tenderSource = OPPORTUNITY_SOURCES.find(item => item.id === 'careersmw')!;
   const consultancySource = OPPORTUNITY_SOURCES.find(item => item.id === 'careersmw-consultancies')!;
-  return [
-    await scanCareersMalawiPage(tenderSource),
-    await scanCareersMalawiPage(consultancySource),
-  ];
+  return Promise.all([
+    scanCareersMalawiPage(tenderSource),
+    scanCareersMalawiPage(consultancySource),
+  ]);
 }
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (!items.length) return [];
+  const workerCount = Math.min(items.length, Math.max(1, Math.floor(concurrency) || 1));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index], index);
+    }
+  }));
+  return results;
+}
+
 async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promise<OpportunitySourceResult> {
   const started = Date.now();
   try {
-    const html = await fetchText(source.url);
-    if (html.length < 120) return sourceResult(source, started, 0, 0, [], 1, 'The public page did not expose enough procurement content for extraction.', 'error');
-    const raw = publicCandidates(html, source);
+    const listing = await fetchPublicListingPages(source.url);
+    if (!listing.pages.length || listing.pages.every(page => page.html.length < 120)) {
+      return sourceResult(source, started, 0, 0, [], Math.max(1, listing.failedCount), 'The public listing pages did not expose enough procurement content for extraction.', 'error');
+    }
+    const raw = listing.pages.flatMap(page =>
+      page.html.length >= 120 ? publicCandidates(page.html, source, page.url) : [],
+    );
     const normalized = raw.map(item => normalizeCandidate(item, source.id, source.name, source.url, text(item.reference), text(item.description)));
     const notices = normalized.filter((item): item is Opportunity => Boolean(item));
-    const unique = new Map<string, Opportunity>();
-    for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
+    const unique = deduplicateSourceNotices(notices);
     // A candidate rejected by the classifier is still a successfully parsed
     // procurement notice. "failedCount" is reserved for extraction/fetch
     // failures, so source health does not report irrelevant notices as errors.
@@ -536,11 +621,14 @@ async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promi
       started,
       raw.length,
       raw.length,
-      Array.from(unique.values()).slice(0, 100),
-      0,
+      unique,
+      listing.failedCount,
       raw.length
-        ? 'Fetched and parsed ' + raw.length + ' public records; ' + unique.size + ' matched the technology classifier.'
-        : 'Source responded successfully but exposed no procurement records to the deterministic extractor.',
+        ? 'Fetched and parsed ' + raw.length + ' public records across ' + listing.pages.length + ' page(s)' +
+          (listing.hasMore ? ' (stopped at the ' + MAX_PUBLIC_LISTING_PAGES + '-page safety cap)' : '') +
+          (listing.failedCount ? '; ' + listing.failedCount + ' listing page request(s) failed' : '') +
+          '; ' + unique.length + ' matched the technology classifier.'
+        : 'Source responded successfully across ' + listing.pages.length + ' page(s) but exposed no procurement records to the deterministic extractor.',
     );
   } catch (error) {
     return sourceResult(source, started, 0, 0, [], 1, 'The public source could not be scanned: ' + (error instanceof Error ? error.message : 'unknown source error'), 'error');
@@ -671,8 +759,7 @@ async function scanManeps(): Promise<OpportunitySourceResult> {
         .map(candidate => normalizeCandidate(candidate, source.id, source.name, source.url, text(candidate.reference)))
         .filter((item): item is Opportunity => Boolean(item))
     );
-    const unique = new Map<string, Opportunity>();
-    for (const item of notices) unique.set((item.reference + '|' + item.url + '|' + item.title).toLowerCase(), item);
+    const unique = deduplicateSourceNotices(notices);
 
     return {
       ...sourceResult(
@@ -734,16 +821,29 @@ export async function processManepsDetailQueue(limit = 10) {
 }
 
 export async function discoverPlatformOpportunities() {
-  const results: OpportunitySourceResult[] = [];
-  for (const source of OPPORTUNITY_SOURCES) {
-    if (source.id === 'maneps') results.push(await scanManeps());
-    else if (source.id === 'careersmw') {
-      const careersResults = await scanCareersMalawi();
-      results.push(...careersResults);
-    }
-    else results.push(await scanPublicPage(source));
-  }
-  return results;
+  // Sources are independent. Run them concurrently while preserving the
+  // declared source order in the returned diagnostics.
+  const batches = await Promise.all(OPPORTUNITY_SOURCES
+    .filter(source => source.id !== 'careersmw-consultancies')
+    .map(async source => {
+      try {
+        if (source.id === 'maneps') return [await scanManeps()];
+        if (source.id === 'careersmw') return await scanCareersMalawi();
+        return [await scanPublicPage(source)];
+      } catch (error) {
+        return [sourceResult(
+          source,
+          Date.now(),
+          0,
+          0,
+          [],
+          1,
+          'Source scan failed unexpectedly: ' + (error instanceof Error ? error.message : String(error)),
+          'error',
+        )];
+      }
+    }));
+  return batches.flat();
 }
 
 function normalizeIdentityPart(value: unknown) {
@@ -769,6 +869,23 @@ function updateKey(item: Opportunity) {
   return item.sourceId + '|content|' + (item.contentHash || hashContent([item.title, item.organisation, item.deadline].join('|')));
 }
 
+/**
+ * Cross-source display identity. A reference without a buyer is only unique
+ * within its source; never merge it globally. Canonical URLs and identical
+ * content hashes remain useful corroborating signals across publishers.
+ */
+export function opportunityGroupingKey(item: Pick<OpportunityUpdate, 'sourceId' | 'reference' | 'organisation' | 'url' | 'contentHash' | 'title'>) {
+  const reference = normalizeIdentityPart(item.reference);
+  const organisation = normalizeIdentityPart(item.organisation);
+  const canonicalUrl = text(item.url).toLowerCase().replace(/#.*$/, '').replace(/\/$/, '');
+  const contentKey = item.contentHash ? 'content:' + item.contentHash : 'title:' + normalizeForMatch(text(item.title));
+  return reference && organisation ? 'reference-org:' + reference + '|' + organisation
+    : reference ? 'source-reference:' + item.sourceId + '|' + reference
+    : canonicalUrl ? 'url:' + canonicalUrl
+    : item.contentHash ? contentKey
+    : 'source-content:' + item.sourceId + '|' + contentKey;
+}
+
 export async function persistOpportunityUpdates(
   results: OpportunitySourceResult[],
   scanType: 'scheduled' | 'manual' = 'manual',
@@ -790,7 +907,7 @@ export async function persistOpportunityUpdates(
       seenKeys.add(key);
       const current = byKey.get(key);
       if (current) {
-        const fields = ['title','organisation','reference','deadline','description','noticeType','url','relevanceScore','relevanceLevel','fitLevel','classificationReason','contentHash','categories','matchedTerms'];
+        const fields = ['title','organisation','reference','deadline','description','noticeType','url','relevanceScore','relevanceLevel','fitLevel','classificationReason','classifierVersion','contentHash','categories','matchedTerms','matchedSections'];
         const changedFields = fields.filter(field => JSON.stringify((current as any)[field] ?? null) !== JSON.stringify((opportunity as any)[field] ?? null));
         if (changedFields.length) {
           await db.add('opportunity_changes', [{
@@ -852,8 +969,68 @@ export async function persistOpportunityUpdates(
   }
   return timestamp;
 }
-export async function listOpportunityUpdates(limit = 100) {
-  const result = await db.list<OpportunityUpdate>('opportunity_updates', { limit: 2000 });
+const INDUSTRY_CAPABILITY_CATEGORIES: Record<string, CapabilityCategory[] | null> = {
+  'ict and technology': [
+    'Software & Development', 'Cybersecurity', 'IT Infrastructure', 'ICT Hardware',
+    'IT Support', 'Telecommunications', 'Data & Analytics', 'Digital Services', 'Consulting',
+    'Physical Security & Access Control',
+  ],
+  cybersecurity: ['Cybersecurity'],
+  'consulting and professional services': ['Consulting'],
+  'construction and engineering': ['Construction & Engineering'],
+  manufacturing: ['Manufacturing & Industrial'],
+  healthcare: ['Healthcare & Medical'],
+  education: ['Education & Training'],
+};
+
+function categoriesForIndustry(industry?: string | null): Set<string> | null {
+  const key = text(industry).toLocaleLowerCase('en');
+  if (!key || key === 'general procurement' || key === 'other') return null;
+  const categories = INDUSTRY_CAPABILITY_CATEGORIES[key];
+  // Unknown/legacy values retain the broad feed rather than silently hiding records.
+  return categories === undefined ? null : new Set(categories);
+}
+
+export function filterOpportunityUpdatesForIndustry<T extends { categories?: string[] }>(
+  updates: T[],
+  industry?: string | null,
+): T[] {
+  const allowed = categoriesForIndustry(industry);
+  if (allowed === null) return updates;
+  return updates.filter(item =>
+    Array.isArray(item.categories) && item.categories.some(category => allowed.has(category)),
+  );
+}
+
+export function filterOpportunitySourceResultsForIndustry(
+  results: OpportunitySourceResult[],
+  industry?: string | null,
+): OpportunitySourceResult[] {
+  const allowed = categoriesForIndustry(industry);
+  if (allowed === null) return results;
+  return results.map(result => {
+    const notices = result.notices.filter(item =>
+      Array.isArray(item.categories) && item.categories.some(category => allowed.has(category)),
+    );
+    return {
+      ...result,
+      notices,
+      relevantCount: notices.length,
+      message: result.message + ' Organisation industry filter: ' + notices.length + ' matching notices.',
+    };
+  });
+}
+
+export function normalizeOpportunityReadLimit(limit: number): number {
+  return Number.isFinite(limit) ? Math.min(5000, Math.max(1, Math.floor(limit))) : 5000;
+}
+
+export async function listOpportunityUpdates(limit = 5000, industry?: string | null) {
+  // The scoped record repository supports up to 5,000 records per read.
+  // Honour smaller callers (for example, the post-scan deadline verification
+  // pass) while allowing the feed endpoint to request the full supported page.
+  const safeLimit = normalizeOpportunityReadLimit(limit);
+  const result = await db.list<OpportunityUpdate>('opportunity_updates', { limit: safeLimit });
   const current = result.items.filter(item => item.state !== 'dismissed');
 
   // Discovery is persisted per source so provenance is never lost. The UI, however,
@@ -862,14 +1039,7 @@ export async function listOpportunityUpdates(limit = 100) {
   // while retaining every source in alsoListedOn.
   const groups = new Map<string, OpportunityUpdate[]>();
   for (const item of current) {
-    const reference = normalizeIdentityPart(item.reference);
-    const organisation = normalizeIdentityPart(item.organisation);
-    const canonicalUrl = text(item.url).toLowerCase().replace(/#.*$/, '').replace(/\/$/, '');
-    const contentKey = item.contentHash ? 'content:' + item.contentHash : 'title:' + normalizeForMatch(text(item.title));
-    const key = reference && organisation ? 'reference-org:' + reference + '|' + organisation
-      : reference ? 'reference:' + reference
-      : canonicalUrl ? 'url:' + canonicalUrl
-      : contentKey;
+    const key = opportunityGroupingKey(item);
     const group = groups.get(key) || [];
     group.push(item);
     groups.set(key, group);
@@ -884,14 +1054,16 @@ export async function listOpportunityUpdates(limit = 100) {
     const sources = Array.from(new Set(group.map(item => item.source))).filter(Boolean);
     return {
       ...representative,
+      categories: Array.from(new Set(group.flatMap(item => item.categories || []))),
+      matchedTerms: Array.from(new Set(group.flatMap(item => item.matchedTerms || []))),
       alsoListedOn: sources.filter(source => source !== representative.source),
     };
   });
 
-  return merged
+  return filterOpportunityUpdatesForIndustry(merged, industry)
     .sort((a, b) =>
       (b.relevanceScore || 0) - (a.relevanceScore || 0) ||
       new Date(b.lastSeenAt || b.firstSeenAt).getTime() - new Date(a.lastSeenAt || a.firstSeenAt).getTime()
     )
-    .slice(0, limit);
+    .slice(0, safeLimit);
 }
