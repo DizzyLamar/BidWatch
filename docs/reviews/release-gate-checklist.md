@@ -84,8 +84,8 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
-| 4.1 | Organisation creation path tested against pending RPC | **FAIL** | No integration test for `POST /api/organisations`; F4 |
-| 4.2 | Invitation acceptance path tested against pending RPC | **PARTIAL** | Existing local integration test covers successful HTTP route; negative security cases remain; F4 |
+| 4.1 | Organisation creation path tested against pending RPC | **IMPLEMENTED — CI PENDING** | New local integration test verifies organisation fields, owner role, active membership, global profile and free subscription; F4 |
+| 4.2 | Invitation acceptance path tested against pending RPC | **PARTIAL — CI PENDING** | HTTP happy path and replay rejection covered; expiry, verified-email mismatch and inactive-organisation cases remain; F4 |
 | 4.3 | Lifecycle RPC covered by tests | **PASS** | `tests/tenant-opportunity-lifecycle.test.ts` |
 | 4.4 | MANePS queue RPCs covered by tests | **PASS** | `tests/maneps-job-queue.*` |
 | 4.5 | Queue fallback preserves records on failure | **PASS** | `canMarkSourceRecordsMissing` verified |
