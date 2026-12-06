@@ -64,6 +64,8 @@ const REQUIRED_CONSTRAINTS = [
   'organisation_opportunities_org_id_unique',
   'organisation_opportunity_events_parent_fk',
   'organisation_opportunity_events_type_check',
+  'organisation_subscriptions_pkey',
+  'organisation_subscriptions_organisation_id_key',
   'organisation_subscriptions_plan_nonempty',
   'organisation_subscriptions_status_check',
   'procurement_source_jobs_external_id_nonempty',
