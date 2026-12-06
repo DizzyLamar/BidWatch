@@ -4,7 +4,7 @@
 |---|---|
 | Assessment date | 2026-12-06 |
 | Repository HEAD | `f4381df` |
-| Status | Open — no remediation applied in this assessment |
+| Status | F1 and F3 remediation implemented on `fix/phase2-preflight-schema-coverage`; CI verification pending |
 | Production changes | None |
 
 > This document records defects and risks found by read-only review. It does not authorize changes to production or to the repository. Any code change below still requires its own review, tests, and approval.
@@ -24,16 +24,23 @@
 ## F1 — Preflight can approve an incomplete schema
 
 **Severity:** High
-**Status:** Open
-**Evidence class:** Verified
+**Status:** Remediated in branch; CI verification pending
+**Evidence class:** Verified before remediation; code change now present in branch
 
-**Evidence**
+**Original evidence**
 
-- `scripts/phase-2-production-preflight.ts` L4–9: `REQUIRED_MIGRATIONS` contains only `20261118065732`, `20261119070000`, `20261119071000`, `20261129033000`.
-- L10–22: `REQUIRED_TABLES` omits `procurement_source_jobs`, `procurement_source_scan_leases`, and `organisation_subscriptions`.
-- L281–295: `missingMigrations` / `missingTables` are computed from those arrays only.
-- L312–315: `schemaReady` is the conjunction of those checks.
-- No check asserts function existence or the `maneps` registry row.
+- `scripts/phase-2-production-preflight.ts` required only four migrations and omitted the three tables introduced by the onboarding and MANEPS queue migrations.
+- The schema assessment did not check the required RPCs, so it could report readiness while the application-facing functions were absent.
+
+**Remediation implemented**
+
+- `REQUIRED_MIGRATIONS` now contains all seven pending versions in timestamp order.
+- `REQUIRED_TABLES` now includes `organisation_subscriptions`, `procurement_source_jobs`, and `procurement_source_scan_leases`.
+- `REQUIRED_FUNCTIONS` now checks the nine application-facing lifecycle, organisation, invitation, queue and lease RPC names in `public.pg_proc`.
+- `schemaReady` fails closed on any missing required function, and the JSON report includes `schema.missingFunctions`.
+- `tests/phase-2-production-preflight.test.ts` now covers a missing pending migration and a missing RPC.
+
+The preflight is still a read-only inspection only. This change has not been run against production.
 
 **Impact**
 
@@ -45,27 +52,11 @@ The preflight can return `schemaReady: true` while migrations `20261129100000`, 
 
 A release operator could therefore believe the schema is complete when it is not.
 
-**Smallest correction**
+**Verification still required**
 
-1. Add the three missing versions to `REQUIRED_MIGRATIONS`.
-2. Add `procurement_source_jobs`, `procurement_source_scan_leases`, and `organisation_subscriptions` to `REQUIRED_TABLES`.
-3. Add a `REQUIRED_FUNCTIONS` array and assert `pg_proc` entries for:
-   - `create_bidwatch_organisation`
-   - `accept_bidwatch_invitation`
-   - `acquire_procurement_source_scan_lease`
-   - `release_procurement_source_scan_lease`
-   - `enqueue_procurement_source_jobs`
-   - `claim_procurement_source_jobs`
-   - `complete_procurement_source_job`
-   - `fail_procurement_source_job`
-   - `manage_organisation_opportunity`
-4. Optionally assert the `maneps` row in `procurement_sources`.
-
-**Tests**
-
-- Extend `tests/phase-2-production-preflight.test.ts` with a fixture where the three versions are missing and assert `schemaReady === false`.
-- Add a fixture where a required function is missing and assert `schemaReady === false`.
-- Keep the existing passing fixture (currently asserts `schemaReady === true` at L151).
+- Run `npm run typecheck`, `npm test`, and the local Supabase integration suite in CI.
+- Inspect the generated SQL against a disposable local Supabase database to verify the `pg_proc` check behaves as intended.
+- Do not run the corrected preflight against production without separate explicit read-only approval.
 
 **Rollout guard**
 
@@ -112,35 +103,31 @@ Changing workflow conditions or environment rules is explicitly out of scope for
 ## F3 — Runbook is stale
 
 **Severity:** Medium
-**Status:** Open
-**Evidence class:** Verified
+**Status:** Remediated in branch; review pending
+**Evidence class:** Verified before remediation; documentation change now present in branch
 
-**Evidence**
+**Original evidence**
 
-- `docs/operations/phase-2-production-migration-runbook.md` L18: `Current disposition: BLOCKED…`
-- L45–54: the listed migration set contains only four files (through `20261129033000`). It omits:
-  - `20261129100000_self_service_organisation_provisioning.sql`
-  - `20261129103000_secure_invitation_acceptance.sql`
-  - `20261130131407_maneps_resumable_detail_queue.sql`
+- The runbook listed only the first four migrations and omitted the organisation-provisioning, invitation-acceptance and MANEPS queue migrations.
 
 **Impact**
 
 An operator following the runbook would apply an incomplete schema, then deploy code that needs the missing RPCs. This compounds F1 and F2.
 
-**Smallest correction**
+**Remediation implemented**
 
-- Update the migration list to all seven versions in order.
-- Cross-reference `migration-dependency-matrix.md` for object dependencies.
-- Keep the BLOCKED disposition until the restoration rehearsal is verified.
-- Add an explicit "verify preflight reports all seven migrations" step.
+- The runbook now lists all seven migrations in timestamp order and describes the purpose of each.
+- It adds verification steps for the new subscription table, organisation/invitation RPCs, queue tables and queue/lease RPCs.
+- The BLOCKED disposition is preserved; the documentation update does not authorize execution.
 
-**Tests**
+**Verification still required**
 
-- Documentation lint is not automated; add a review checklist item that the runbook migration list matches the pending set.
+- Cross-check the runbook against `migration-dependency-matrix.md` during review.
+- Confirm the seven migration names and required objects remain synchronized with the preflight constants.
 
 ---
 
-## F4 — No tests for organisation provisioning or invitation acceptance
+## F4 — Incomplete tests for organisation provisioning and invitation acceptance
 
 **Severity:** Medium
 **Status:** Open
@@ -149,28 +136,29 @@ An operator following the runbook would apply an incomplete schema, then deploy 
 **Evidence**
 
 - `package.json` `test` and `test:integration` scripts enumerate test files.
-- A repository-wide search finds `create_bidwatch_organisation` and `accept_bidwatch_invitation` referenced only in `backend/index.ts` (the RPC calls). No file under `tests/` references either function.
-- `organisation_subscriptions` is not referenced by any test.
+- `tests/supabase-tenant-integration.test.ts` already exercises the invitation-acceptance route's successful path using a real local Auth identity and verifies the membership becomes active.
+- No test covers the `POST /api/organisations` provisioning route or verifies the subscription/owner-role records created by `create_bidwatch_organisation`.
+- Invitation expiry, mismatched verified email, inactive organisation and replay rejection are not covered as negative cases.
 
 **Impact**
 
-Two security-sensitive, service-role `security definer` RPCs that create organisations and accept invitations have no regression coverage. Regressions in email-match, expiry, single-use, or role provisioning would not be caught before deployment.
+The invitation happy path is covered indirectly through the HTTP route, but the organisation-provisioning path and security-sensitive rejection cases remain untested. Regressions in expiry, email matching, replay protection, inactive-organisation handling or subscription/owner-role provisioning could pass CI.
 
 **Smallest correction**
 
 Add local-Supabase integration tests covering at minimum:
 
-1. Organisation creation succeeds for a verified user and creates owner role, membership, and subscription.
+1. Organisation creation succeeds for a verified user and creates owner role, membership, profile and subscription.
 2. Organisation creation rejects an unverified user.
-3. Invitation acceptance succeeds for the matching verified email.
-4. Invitation acceptance rejects a mismatched email.
+3. Keep the existing invitation happy-path integration test.
+4. Invitation acceptance rejects a mismatched verified email.
 5. Invitation acceptance rejects an expired (>7 days) invitation.
 6. Invitation acceptance rejects a second use of the same invitation.
 7. Invitation acceptance rejects an inactive organisation.
 
 **Tests**
 
-- New `tests/organisation-provisioning.integration.test.ts` and/or `tests/invitation-acceptance.integration.test.ts`, wired into `test:integration`.
+- Add focused local-Supabase integration cases to `tests/supabase-tenant-integration.test.ts` or a dedicated test file, wired into `test:integration`.
 - Use only the local Supabase instance started by CI; never production.
 
 ---
