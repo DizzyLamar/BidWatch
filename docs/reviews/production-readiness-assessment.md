@@ -3,8 +3,9 @@
 | Field | Value |
 |---|---|
 | Assessment date | 2026-12-06 |
-| Repository | `BidWatch-merged-check` |
-| Branch / HEAD | `main` / `f4381df` |
+| Repository | `DizzyLamar/BidWatch` |
+| Review baseline | `main` / `f4381df` |
+| Remediation branch | `fix/phase2-preflight-schema-coverage` / `51f5b5e` |
 | Method | Read-only static review, local build/test execution |
 | Overall verdict | **BLOCKED — not production-ready** |
 | Production changes performed | **None** |
@@ -67,7 +68,7 @@ Separately, the design-level safeguards that do exist are sound: tenant scoping 
 | Domain | Status | Basis |
 |---|---|---|
 | Schema parity with application code | **FAIL** | 7 pending migrations; preflight checks 4 |
-| Preflight accuracy | **FAIL** | `REQUIRED_MIGRATIONS`/`REQUIRED_TABLES` incomplete |
+| Preflight accuracy | **IMPLEMENTED — CI PENDING** | Remediation branch checks all seven migrations, all new tables and nine required RPC names |
 | Tenant isolation (design) | **PASS (local)** | RLS + scoped repository; local integration tests pass |
 | Tenant isolation (production) | **UNVERIFIED** | No production access in this assessment |
 | MANePS queue correctness | **PASS (code/local)** | Lease/claim/complete/fail RPCs; local queue tests pass |
@@ -76,8 +77,8 @@ Separately, the design-level safeguards that do exist are sound: tenant scoping 
 | Deployment gate | **PARTIAL** | Tests + commit prefix; no migration verification |
 | Migration automation | **ABSENT (by design)** | No workflow applies migrations |
 | Backfill safety guards | **PASS (code/local)** | Explicit env opt-in + local-host enforcement |
-| Operational runbook accuracy | **FAIL** | Lists 4 of 7 migrations |
-| Test coverage (org/invite flows) | **FAIL** | No test references the two RPCs |
+| Operational runbook accuracy | **UPDATED IN BRANCH — REVIEW PENDING** | Runbook now lists all seven migrations and verification steps |
+| Test coverage (org/invite flows) | **PARTIAL** | Invitation success path is covered through HTTP; organisation creation and negative invitation cases remain untested |
 | Restore rehearsal | **UNVERIFIED / BLOCKED** | Not verified; outside this task |
 | Production data readiness | **BLOCKED** | `dataReady:false` is hard-coded in preflight |
 
@@ -101,13 +102,19 @@ Seven migrations exist locally and are not part of the production-applied set re
 
 Historical production-applied versions (not re-verified here): `20260918124946`, `20260923071821`, `20261118061050`, `20261118061104`, `20261118061107`, `20261118061109`, `20261118061112`, `20261118061115`.
 
-### 5.2 The preflight blind spot (defect)
+### 5.2 The preflight blind spot and remediation
 
-`scripts/phase-2-production-preflight.ts`:
+The original `main` implementation required only four migrations and omitted `procurement_source_jobs`, `procurement_source_scan_leases`, and `organisation_subscriptions`. It also did not assert required RPC existence.
 
-- `REQUIRED_MIGRATIONS` (L4–9) lists only `20261118065732`, `20261119070000`, `20261119071000`, `20261129033000`. It omits `20261129100000`, `20261129103000`, and `20261130131407`.
-- `REQUIRED_TABLES` (L10–22) omits `procurement_source_jobs`, `procurement_source_scan_leases`, and `organisation_subscriptions`.
-- `assessPreflight` (L281–337) computes `schemaReady` from only those arrays (L312–315). It can therefore return `schemaReady: true` while three migrations and three tables are missing.
+The remediation branch `fix/phase2-preflight-schema-coverage` now:
+
+- Requires all seven pending migration versions.
+- Requires all three previously omitted tables.
+- Checks nine required public RPC names via `pg_proc` and fails `schemaReady` if any are absent.
+- Includes `schema.missingFunctions` in the report.
+- Adds tests for a missing pending migration and missing RPC.
+
+**Status:** implementation present in PR #36; CI and independent review pending. No production preflight has been run.
 
 Impact: a release gate could pass while `POST /api/organisations`, `POST /api/invitations/:id/accept`, and the resumable MANePS queue are non-functional. The queue at least degrades gracefully (see 5.5); the organisation and invitation endpoints would return HTTP 500.
 
@@ -174,10 +181,10 @@ Full detail and remediation are in `findings-and-remediation.md`. Summary:
 
 | ID | Severity | Finding |
 |---|---|---|
-| F1 | High | Preflight checks 4/7 migrations and omits 3 tables; can pass with pending schema absent |
+| F1 | High | Remediated in PR #36 branch; CI pending |
 | F2 | High | Deployment is not gated on schema readiness; code calling pending RPCs can ship first |
-| F3 | Medium | Runbook lists only 4/7 pending migrations |
-| F4 | Medium | No automated tests for organisation provisioning or invitation acceptance |
+| F3 | Medium | Runbook updated in PR #36 branch; review pending |
+| F4 | Medium | Organisation provisioning and negative invitation cases remain untested; invitation happy path exists |
 | F5 | Medium | `persistOpportunityUpdates` reads only 2,000 newest records, risking duplicates and missed `not-seen` at scale |
 | F6 | Low | `organisation_subscriptions` is created but never used; no plan/billing enforcement exists |
 | F7 | Low | Preflight refuses a dirty tree, so it cannot run on the staged-rename release tree |
