@@ -18,7 +18,7 @@ export type RouterContext = {
   params: Record<string, string>;
   query: Record<string, unknown>;
   user?: { userId: string; email: string; name: string; emailVerified?: boolean };
-  organisation?: { id: string; slug: string; name: string; membershipId: string; roleId: string; roleKey: string; roleName: string; permissions: string[]; isPlatformAdmin: boolean };
+  organisation?: { id: string; slug: string; name: string; industry?: string | null; membershipId: string; roleId: string; roleKey: string; roleName: string; permissions: string[]; isPlatformAdmin: boolean };
   req: Request;
   res: Response;
 };

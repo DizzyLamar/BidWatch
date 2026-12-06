@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { api, auth } from './platform';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { api, auth, supabase } from './platform';
 import {
   Archive,
+  Activity,
   Bell,
   CalendarDays,
   Check,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 const AdminPanel = lazy(() => import('./AdminPanel'));
+const ProcurementOperations = lazy(() => import('./ProcurementOperations'));
 import { cachedGet, clearApiCache, invalidateApiCache } from './api-cache';
 import { applySeo } from './seo';
 import Opportunities from './Opportunities';
@@ -33,6 +35,7 @@ import BidWorkspace from './BidWorkspace';
 
 type Role = 'Member' | 'Authorised' | 'Admin';
 type Organisation = { id: string; name: string; slug: string; roleName: string };
+type OrganisationInvitation = { id: string; organisationId: string; organisationName: string; roleName: string; invitedAt: string };
 type Status =
   | 'New'
   | 'Reviewing'
@@ -201,6 +204,7 @@ function routeFromHash() {
   if (first === 'mine') return { view: 'mine' };
   if (first === 'notifications') return { view: 'notifications' };
   if (first === 'opportunities') return { view: 'opportunities' };
+  if (first === 'procurement-operations') return { view: 'procurement-operations' };
   if (first === 'insights') return { view: 'insights' };
   if (first === 'add') return { view: 'add' };
   if (first === 'profile') return { view: 'profile' }; if (first === 'settings') return { view: 'settings' }; if (first === 'about') return { view: 'about' }; if (first === 'admin') return { view: 'admin', adminTab: parts[1] || 'users' };
@@ -209,8 +213,10 @@ function routeFromHash() {
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(() => window.location.hash.includes('type=recovery'));
   const [profile, setProfile] = useState<User | null>(null);
   const [organisationChoices, setOrganisationChoices] = useState<Organisation[]>([]);
+  const [pendingInvitations, setPendingInvitations] = useState<OrganisationInvitation[]>([]);
   const [activeOrganisationId, setActiveOrganisationId] = useState('');
   const [pendingOrganisationId, setPendingOrganisationId] = useState('');
   const [organisationReady, setOrganisationReady] = useState(false);
@@ -306,6 +312,12 @@ export default function App() {
     }
   }
   useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
     (async () => {
       try {
         const u = await auth.getUser();
@@ -321,10 +333,14 @@ export default function App() {
     let cancelled = false;
     (async () => {
       try {
-        const response = await api.get('/api/organisations');
+        const [response, invitationResponse] = await Promise.all([
+          api.get('/api/organisations'),
+          api.get('/api/invitations').catch(() => ({ data: { invitations: [] } })),
+        ]);
         const choices: Organisation[] = response.data.organisations || [];
         if (cancelled) return;
         setOrganisationChoices(choices);
+        setPendingInvitations(invitationResponse.data.invitations || []);
         const saved = api.getOrganisationId();
         const selected = choices.find(item => item.id === saved);
         const initial = selected || (choices.length === 1 ? choices[0] : null);
@@ -340,7 +356,7 @@ export default function App() {
           setLoading(false);
           setOrganisationError(choices.length
             ? 'Choose the organisation you want to work in.'
-            : 'Your account does not have an active organisation membership. Ask an organisation administrator for access.');
+            : 'You do not have a workspace yet. Create one below or accept an invitation if you have been invited.');
         }
       } catch (e: any) {
         if (cancelled) return;
@@ -422,6 +438,57 @@ export default function App() {
     clearApiCache();
   }
 
+  async function acceptInvitation(invitationId: string) {
+    setOrganisationError('');
+    try {
+      const accepted = await api.post(`/api/invitations/${encodeURIComponent(invitationId)}/accept`, {});
+      const response = await api.get('/api/organisations');
+      const choices: Organisation[] = response.data.organisations || [];
+      setOrganisationChoices(choices);
+      setPendingInvitations(current => current.filter(item => item.id !== invitationId));
+      const selected = choices.find(item => item.id === accepted.data.organisationId) || (choices.length === 1 ? choices[0] : null);
+      if (selected && choices.length === 1) {
+        api.setOrganisationId(selected.id);
+        setActiveOrganisationId(selected.id);
+        setPendingOrganisationId(selected.id);
+        setOrganisationReady(true);
+        setLoading(true);
+        clearApiCache();
+      } else {
+        api.setOrganisationId(null);
+        setPendingOrganisationId(selected?.id || '');
+        setOrganisationReady(false);
+        setLoading(false);
+        setOrganisationError('Invitation accepted. Choose the organisation you want to open.');
+      }
+    } catch (cause: any) {
+      setOrganisationError(cause?.message || 'We could not accept that invitation. Please ask the organisation administrator to resend it.');
+      throw cause;
+    }
+  }
+
+  async function createOrganisation(details: { name: string; country: string; industry?: string; size?: string; website?: string }) {
+    setOrganisationError('');
+    try {
+      const response = await api.post('/api/organisations', details);
+      const choices: Organisation[] = response.data.organisations || [];
+      const created = response.data.organisation as Organisation | undefined;
+      if (!created || !choices.some(item => item.id === created.id)) {
+        throw new Error('Your workspace was created, but we could not load it. Refresh to continue.');
+      }
+      setOrganisationChoices(choices);
+      api.setOrganisationId(created.id);
+      setActiveOrganisationId(created.id);
+      setPendingOrganisationId(created.id);
+      setOrganisationReady(true);
+      setLoading(true);
+      clearApiCache();
+    } catch (cause: any) {
+      setOrganisationError(cause?.message || 'We could not create your organisation. Please try again.');
+      throw cause;
+    }
+  }
+
   async function finishOnboarding() {
     try {
       await api.put('/api/me/onboarding', { completed: true });
@@ -497,6 +564,7 @@ export default function App() {
     }
   }
 
+  if (passwordRecovery) return <PasswordRecoveryScreen />;
   if (!user) return <AuthScreen onSignIn={signIn} notice={notice} />;
   if (!organisationReady) return (
     <main className="organisation-gate">
@@ -514,7 +582,16 @@ export default function App() {
             </select>
             <button className="organisation-gate__continue" disabled={!pendingOrganisationId} onClick={chooseOrganisation}>Continue</button>
           </>
-        ) : <button className="organisation-gate__continue" onClick={signOut}>Sign out</button>}
+        ) : (
+          <OrganisationOnboarding
+            email={user.email}
+            error={organisationError}
+            invitations={pendingInvitations}
+            onAcceptInvitation={acceptInvitation}
+            onCreate={createOrganisation}
+            onSignOut={signOut}
+          />
+        )}
       </div>
     </main>
   );
@@ -619,6 +696,17 @@ export default function App() {
                 setMobileNav(false);
               }}
             />
+            {profile.permissions?.includes('bids.view') && (
+              <NavItem
+                icon={<Activity size={18} />}
+                label="Procurement Operations"
+                active={view === 'procurement-operations'}
+                onClick={() => {
+                  navigate('procurement-operations');
+                  setMobileNav(false);
+                }}
+              />
+            )}
             <NavItem
               icon={<Archive size={18} />}
               label="Bid History"
@@ -691,6 +779,11 @@ export default function App() {
           )}
           {view === 'opportunities' && (
             <Opportunities onImported={() => { invalidateApiCache(['/api/tenders', '/api/kpis']); void refresh(true); }} />
+          )}
+          {view === 'procurement-operations' && (
+            <Suspense fallback={<div className="panel compact-empty">Loading procurement operations…</div>}>
+              <ProcurementOperations />
+            </Suspense>
           )}
           {view === 'bids' && (
             <BidList
@@ -851,37 +944,325 @@ function NavItem({ icon, label, active, count, onClick }: any) {
     </button>
   );
 }
-function AuthScreen({
-  onSignIn,
-  notice,
-}: {
-  onSignIn: () => void;
-  notice: string;
-}) {
+function AuthScreen({ onSignIn, notice }: { onSignIn: () => void; notice: string }) {
+  const [mode, setMode] = useState<'signin' | 'signup' | 'reset' | 'verify'>('signin');
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setMessage('');
+    if (!email.trim()) return setError('Enter your email address.');
+    if (mode === 'signup' && !name.trim()) return setError('Enter your name.');
+    if (mode === 'signup' && password.length < 10) return setError('Use a password with at least 10 characters.');
+    if ((mode === 'signin' || mode === 'signup') && !password) return setError('Enter your password.');
+    if (mode === 'signup' && password !== confirmPassword) return setError('Your passwords do not match.');
+    setBusy(true);
+    try {
+      if (mode === 'signin') {
+        await auth.signInWithPassword(email, password);
+        window.location.reload();
+      } else if (mode === 'signup') {
+        const result = await auth.signUp(email, password, name);
+        if (result.session) {
+          window.location.reload();
+          return;
+        }
+        setMode('verify');
+        setMessage('If your account can be created, we have sent a verification link. Open it to verify your email, then sign in.');
+      } else if (mode === 'reset') {
+        await auth.sendPasswordReset(email);
+        setMessage('If an account exists for that email, a password reset link has been sent.');
+      } else {
+        await auth.resendVerification(email);
+        setMessage('If a pending account exists for that email, a new verification link has been sent.');
+      }
+    } catch (cause: any) {
+      setError(cause?.message || 'We could not complete that request. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const titles = {
+    signin: 'Welcome back.',
+    signup: 'Create your BidWatch account.',
+    reset: 'Reset your password.',
+    verify: 'Verify your email.',
+  };
   return (
     <div className="auth-page">
       <div className="auth-card">
         <div className="brand auth-brand">
           <div className="brand-mark">B</div>
-          <div>
-            <strong>BidWatch</strong>
-            <span>Internal bid tracker</span>
-          </div>
+          <div><strong>BidWatch</strong><span>Procurement workspace</span></div>
         </div>
-        <h1>Keep every bid in sight.</h1>
-        <p>
-          Track opportunities, deadlines, ownership, documents and submissions
-          in one place.
-        </p>
-        <button className="primary wide" onClick={onSignIn}>
-          Sign in / Sign up
-        </button>
-        <small>Use the provisioned Google account assigned to you by a BidWatch administrator. Authentication is handled by Google; BidWatch does not receive your Google password.</small>
-        {notice && <div className="form-error">{notice}</div>}
+        <h1>{titles[mode]}</h1>
+        <p>Track opportunities, deadlines, ownership, documents and submissions in one place.</p>
+        {(mode === 'signin' || mode === 'signup') && (
+          <>
+            <button className="primary wide" type="button" onClick={onSignIn}>Continue with Google</button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '18px 0', color: '#89939b', fontSize: 11 }}>
+              <span style={{ height: 1, background: '#e3e8eb', flex: 1 }} /> OR CONTINUE WITH EMAIL <span style={{ height: 1, background: '#e3e8eb', flex: 1 }} />
+            </div>
+          </>
+        )}
+        <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+          {mode === 'signup' && (
+            <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+              Full name
+              <input autoComplete="name" value={name} onChange={event => setName(event.target.value)} required maxLength={120} style={authInputStyle} />
+            </label>
+          )}
+          <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+            Email address
+            <input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254} style={authInputStyle} />
+          </label>
+          {(mode === 'signin' || mode === 'signup') && (
+            <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+              Password
+              <input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} required minLength={mode === 'signup' ? 10 : 1} style={authInputStyle} />
+            </label>
+          )}
+          {mode === 'signup' && (
+            <label style={{ display: 'grid', gap: 5, fontSize: 12, color: '#45515a' }}>
+              Confirm password
+              <input type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} required minLength={10} style={authInputStyle} />
+            </label>
+          )}
+          {error && <div className="form-error" role="alert">{error}</div>}
+          {message && <div style={{ background: '#edf7f1', border: '1px solid #c9e5d4', color: '#286344', borderRadius: 5, padding: 10, fontSize: 12 }} role="status">{message}</div>}
+          <button className="primary wide" type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in with email' : mode === 'signup' ? 'Create account' : mode === 'reset' ? 'Send reset link' : 'Resend verification email'}</button>
+        </form>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 16, fontSize: 11 }}>
+          {mode === 'signin' ? (
+            <>
+              <button type="button" className="link-button" onClick={() => { setMode('signup'); setError(''); setMessage(''); }}>Create an account</button>
+              <button type="button" className="link-button" onClick={() => { setMode('reset'); setError(''); setMessage(''); }}>Forgot password?</button>
+            </>
+          ) : (
+            <button type="button" className="link-button" onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>Back to sign in</button>
+          )}
+
+        </div>
+        {mode === 'signin' && notice && <div className="form-error">{notice}</div>}
+        <small>By continuing, you agree to use BidWatch only for authorised procurement and business activities.</small>
       </div>
     </div>
   );
 }
+
+const authInputStyle: CSSProperties = {
+  width: '100%', boxSizing: 'border-box', border: '1px solid #d6dde2', borderRadius: 5,
+  padding: '11px 12px', font: 'inherit', fontSize: 13, color: '#17202a', background: '#fff',
+};
+
+function PasswordRecoveryScreen() {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setMessage('');
+    if (password.length < 10) return setError('Use a password with at least 10 characters.');
+    if (password !== confirmation) return setError('Your passwords do not match.');
+    setBusy(true);
+    try {
+      await auth.updatePassword(password);
+      await auth.signOut();
+      setMessage('Your password has been updated. Please sign in with your new password.');
+      window.location.href = window.location.pathname;
+    } catch (cause: any) {
+      setError(cause?.message || 'We could not update your password. Request a new reset link and try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="auth-page"><div className="auth-card">
+      <div className="brand auth-brand"><div className="brand-mark">B</div><div><strong>BidWatch</strong><span>Account security</span></div></div>
+      <h1>Choose a new password.</h1>
+      <p>Use at least 10 characters and avoid reusing a password from another service.</p>
+      <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+        <input aria-label="New password" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} minLength={10} required style={authInputStyle} />
+        <input aria-label="Confirm new password" type="password" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} minLength={10} required style={authInputStyle} />
+        {error && <div className="form-error" role="alert">{error}</div>}
+        {message && <div role="status">{message}</div>}
+        <button className="primary wide" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>
+      </form>
+    </div></div>
+  );
+}
+type OrganisationDetails = { name: string; country: string; industry?: string; size?: string; website?: string };
+
+const COUNTRY_OPTIONS = [
+  'Afghanistan','Albania','Algeria','Andorra','Angola','Antigua and Barbuda','Argentina','Armenia','Australia','Austria','Azerbaijan',
+  'Bahamas','Bahrain','Bangladesh','Barbados','Belarus','Belgium','Belize','Benin','Bhutan','Bolivia','Bosnia and Herzegovina','Botswana','Brazil','Brunei','Bulgaria','Burkina Faso','Burundi',
+  'Cabo Verde','Cambodia','Cameroon','Canada','Central African Republic','Chad','Chile','China','Colombia','Comoros','Congo','Costa Rica','Côte d’Ivoire','Croatia','Cuba','Cyprus','Czechia',
+  'Democratic Republic of the Congo','Denmark','Djibouti','Dominica','Dominican Republic',
+  'Ecuador','Egypt','El Salvador','Equatorial Guinea','Eritrea','Estonia','Eswatini','Ethiopia',
+  'Fiji','Finland','France',
+  'Gabon','Gambia','Georgia','Germany','Ghana','Greece','Grenada','Guatemala','Guinea','Guinea-Bissau','Guyana',
+  'Haiti','Honduras','Hungary',
+  'Iceland','India','Indonesia','Iran','Iraq','Ireland','Israel','Italy',
+  'Jamaica','Japan','Jordan',
+  'Kazakhstan','Kenya','Kiribati','Kuwait','Kyrgyzstan',
+  'Laos','Latvia','Lebanon','Lesotho','Liberia','Libya','Liechtenstein','Lithuania','Luxembourg',
+  'Madagascar','Malawi','Malaysia','Maldives','Mali','Malta','Marshall Islands','Mauritania','Mauritius','Mexico','Micronesia','Moldova','Monaco','Mongolia','Montenegro','Morocco','Mozambique','Myanmar',
+  'Namibia','Nauru','Nepal','Netherlands','New Zealand','Nicaragua','Niger','Nigeria','North Korea','North Macedonia','Norway',
+  'Oman',
+  'Pakistan','Palau','Palestine','Panama','Papua New Guinea','Paraguay','Peru','Philippines','Poland','Portugal',
+  'Qatar',
+  'Romania','Russia','Rwanda',
+  'Saint Kitts and Nevis','Saint Lucia','Saint Vincent and the Grenadines','Samoa','San Marino','Sao Tome and Principe','Saudi Arabia','Senegal','Serbia','Seychelles','Sierra Leone','Singapore','Slovakia','Slovenia','Solomon Islands','Somalia','South Africa','South Korea','South Sudan','Spain','Sri Lanka','Sudan','Suriname','Sweden','Switzerland','Syria',
+  'Taiwan','Tajikistan','Tanzania','Thailand','Timor-Leste','Togo','Tonga','Trinidad and Tobago','Tunisia','Türkiye','Turkmenistan','Tuvalu',
+  'Uganda','Ukraine','United Arab Emirates','United Kingdom','United States','Uruguay','Uzbekistan',
+  'Vanuatu','Vatican City','Venezuela','Vietnam',
+  'Yemen',
+  'Zambia','Zimbabwe',
+];
+
+function OrganisationOnboarding({ email, error, invitations, onAcceptInvitation, onCreate, onSignOut }: {
+  email: string;
+  error: string;
+  invitations: OrganisationInvitation[];
+  onAcceptInvitation: (invitationId: string) => Promise<void>;
+  onCreate: (details: OrganisationDetails) => Promise<void>;
+  onSignOut: () => void;
+}) {
+  const [step, setStep] = useState(1);
+  const [details, setDetails] = useState<OrganisationDetails>({ name: '', country: '', industry: '', size: '', website: '' });
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+  const fieldStyle: CSSProperties = {
+    width: '100%', boxSizing: 'border-box', border: '1px solid #d6dde2', borderRadius: 5,
+    padding: '11px 12px', font: 'inherit', fontSize: 13, color: '#17202a', background: '#fff',
+  };
+  function update<K extends keyof OrganisationDetails>(key: K, value: OrganisationDetails[K]) {
+    setDetails(current => ({ ...current, [key]: value }));
+  }
+  async function submit() {
+    setFormError('');
+    if (details.name.trim().length < 2) return setFormError('Enter an organisation name with at least 2 characters.');
+    if (!details.country) return setFormError('Choose the country where your organisation operates.');
+    if (details.website && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(details.website.trim())) {
+      return setFormError('Enter a valid website address beginning with https:// or http://.');
+    }
+    setBusy(true);
+    try {
+      await onCreate({
+        name: details.name.trim(),
+        country: details.country,
+        industry: details.industry || undefined,
+        size: details.size || undefined,
+        website: details.website.trim() || undefined,
+      });
+    } catch (cause: any) {
+      setFormError(cause?.message || 'We could not create your workspace. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div style={{ marginTop: 22, textAlign: 'left' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 18 }}>
+        <div>
+          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.12em', color: '#78858e' }}>WORKSPACE SETUP · STEP {step} OF 2</div>
+          <div style={{ display: 'flex', gap: 5, marginTop: 8 }}>
+            <span style={{ height: 3, width: 42, background: '#17202a', borderRadius: 4 }} />
+            <span style={{ height: 3, width: 42, background: step === 2 ? '#17202a' : '#e0e5e8', borderRadius: 4 }} />
+          </div>
+        </div>
+        <span style={{ fontSize: 11, color: '#78858e' }}>{email}</span>
+      </div>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      {invitations.length > 0 && (
+        <section style={{ border: '1px solid #d9e2e8', borderRadius: 6, padding: 13, marginBottom: 20 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#66747e', marginBottom: 10 }}>PENDING INVITATIONS</div>
+          {invitations.map(invitation => (
+            <div key={invitation.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '9px 0', borderTop: '1px solid #edf0f2' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#17202a' }}>{invitation.organisationName}</div>
+                <div style={{ fontSize: 11, color: '#78858e', marginTop: 3 }}>Invited as {invitation.roleName}</div>
+              </div>
+              <button type="button" className="primary" disabled={busy} onClick={async () => {
+                setFormError('');
+                setBusy(true);
+                try { await onAcceptInvitation(invitation.id); }
+                catch (cause: any) { setFormError(cause?.message || 'Invitation could not be accepted.'); }
+                finally { setBusy(false); }
+              }}>Accept</button>
+            </div>
+          ))}
+        </section>
+      )}
+      {step === 1 ? (
+        <>
+          <h2 style={{ fontSize: 18, margin: '0 0 6px', color: '#17202a' }}>Set up your workspace</h2>
+          <p style={{ fontSize: 12, color: '#69757e', lineHeight: 1.5, margin: '0 0 18px' }}>Start with the basics. You will become the Owner of this organisation.</p>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a', marginBottom: 13 }}>
+            Organisation name *
+            <input value={details.name} onChange={event => update('name', event.target.value)} maxLength={120} placeholder="e.g. Acme Technologies" style={fieldStyle} />
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a' }}>
+            Country *
+            <select value={details.country} onChange={event => update('country', event.target.value)} style={fieldStyle}>
+              <option value="">Select a country</option>
+              {COUNTRY_OPTIONS.map(country => <option key={country} value={country}>{country}</option>)}
+            </select>
+          </label>
+          {formError && <div className="form-error" role="alert">{formError}</div>}
+          <button className="organisation-gate__continue" style={{ width: '100%', marginTop: 18 }} onClick={() => {
+            if (details.name.trim().length < 2) return setFormError('Enter an organisation name with at least 2 characters.');
+            if (!details.country) return setFormError('Choose a country.');
+            setFormError('');
+            setStep(2);
+          }}>Continue</button>
+        </>
+      ) : (
+        <>
+          <h2 style={{ fontSize: 18, margin: '0 0 6px', color: '#17202a' }}>A little more about your organisation</h2>
+          <p style={{ fontSize: 12, color: '#69757e', lineHeight: 1.5, margin: '0 0 18px' }}>These details are optional and help us understand your procurement context.</p>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a', marginBottom: 13 }}>
+            Industry
+            <select value={details.industry} onChange={event => update('industry', event.target.value)} style={fieldStyle}>
+              <option value="">Select an industry (optional)</option>
+              {['ICT and technology','Cybersecurity','Construction and engineering','Consulting and professional services','General procurement','Manufacturing','Healthcare','Education','Other'].map(value => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a', marginBottom: 13 }}>
+            Organisation size
+            <select value={details.size} onChange={event => update('size', event.target.value)} style={fieldStyle}>
+              <option value="">Select team size (optional)</option>
+              <option value="1">Just me</option><option value="2-10">2–10</option><option value="11-50">11–50</option>
+              <option value="51-200">51–200</option><option value="201-500">201–500</option><option value="501+">501+</option>
+            </select>
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontSize: 12, color: '#45515a' }}>
+            Website
+            <input type="url" value={details.website} onChange={event => update('website', event.target.value)} maxLength={255} placeholder="https://example.com" style={fieldStyle} />
+          </label>
+          {formError && <div className="form-error" role="alert">{formError}</div>}
+          <div style={{ display: 'flex', gap: 9, marginTop: 18 }}>
+            <button className="secondary" style={{ flex: 1 }} disabled={busy} onClick={() => { setFormError(''); setStep(1); }}>Back</button>
+            <button className="organisation-gate__continue" style={{ flex: 2, marginTop: 0 }} disabled={busy} onClick={submit}>{busy ? 'Creating workspace…' : 'Create workspace'}</button>
+          </div>
+        </>
+      )}
+      <button type="button" className="link-button" style={{ marginTop: 16 }} onClick={onSignOut}>Sign out</button>
+    </div>
+  );
+}
+
 function displayBidTitle(title: string) {
   const value = title.trim();
   if (!value) return 'Untitled bid';

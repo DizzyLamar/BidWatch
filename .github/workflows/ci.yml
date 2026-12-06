@@ -2,7 +2,7 @@ name: BidWatch CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/self-service-onboarding-auth]
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main, 'phase-2c/**']
