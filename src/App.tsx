@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSPropertie
 import { api, auth, supabase } from './platform';
 import {
   Archive,
+  Activity,
   Bell,
   CalendarDays,
   Check,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 const AdminPanel = lazy(() => import('./AdminPanel'));
+const ProcurementOperations = lazy(() => import('./ProcurementOperations'));
 import { cachedGet, clearApiCache, invalidateApiCache } from './api-cache';
 import { applySeo } from './seo';
 import Opportunities from './Opportunities';
@@ -202,6 +204,7 @@ function routeFromHash() {
   if (first === 'mine') return { view: 'mine' };
   if (first === 'notifications') return { view: 'notifications' };
   if (first === 'opportunities') return { view: 'opportunities' };
+  if (first === 'procurement-operations') return { view: 'procurement-operations' };
   if (first === 'insights') return { view: 'insights' };
   if (first === 'add') return { view: 'add' };
   if (first === 'profile') return { view: 'profile' }; if (first === 'settings') return { view: 'settings' }; if (first === 'about') return { view: 'about' }; if (first === 'admin') return { view: 'admin', adminTab: parts[1] || 'users' };
@@ -693,6 +696,17 @@ export default function App() {
                 setMobileNav(false);
               }}
             />
+            {profile.permissions?.includes('bids.view') && (
+              <NavItem
+                icon={<Activity size={18} />}
+                label="Procurement Operations"
+                active={view === 'procurement-operations'}
+                onClick={() => {
+                  navigate('procurement-operations');
+                  setMobileNav(false);
+                }}
+              />
+            )}
             <NavItem
               icon={<Archive size={18} />}
               label="Bid History"
@@ -765,6 +779,11 @@ export default function App() {
           )}
           {view === 'opportunities' && (
             <Opportunities onImported={() => { invalidateApiCache(['/api/tenders', '/api/kpis']); void refresh(true); }} />
+          )}
+          {view === 'procurement-operations' && (
+            <Suspense fallback={<div className="panel compact-empty">Loading procurement operations…</div>}>
+              <ProcurementOperations />
+            </Suspense>
           )}
           {view === 'bids' && (
             <BidList
