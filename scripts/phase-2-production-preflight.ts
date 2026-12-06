@@ -36,6 +36,10 @@ const REQUIRED_FUNCTIONS = [
   'public.claim_procurement_source_jobs(text,integer,integer)',
   'public.complete_procurement_source_job(uuid,uuid,jsonb)',
   'public.fail_procurement_source_job(uuid,uuid,text)',
+  'public.reject_organisation_opportunity_event_mutation()',
+] as const;
+const REQUIRED_TRIGGERS = [
+  'organisation_opportunity_events_append_only',
 ] as const;
 const REQUIRED_INDEXES = [
   'canonical_opportunity_sources_active_observation_uidx',
@@ -228,6 +232,20 @@ SELECT jsonb_build_object(
       SELECT coalesce(jsonb_agg(expected.function_signature ORDER BY expected.function_signature), '[]'::jsonb)
       FROM unnest(ARRAY[${REQUIRED_FUNCTIONS.map(v => "'" + v + "'").join(',')}]) AS expected(function_signature)
       WHERE to_regprocedure(expected.function_signature) IS NULL
+    ),
+    'missingTriggers', (
+      SELECT coalesce(jsonb_agg(expected.trigger_name ORDER BY expected.trigger_name), '[]'::jsonb)
+      FROM unnest(ARRAY[${REQUIRED_TRIGGERS.map(v => "'" + v + "'").join(',')}]) AS expected(trigger_name)
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'organisation_opportunity_events'
+          AND t.tgname = expected.trigger_name
+          AND NOT t.tgisinternal
+      )
     )
   ),
   'organisation', (
@@ -383,6 +401,7 @@ export function assessPreflight(report: any) {
   const missingIndexes: string[] = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
   const missingConstraints: string[] = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
   const missingFunctions: string[] = Array.isArray(report.schema?.missingFunctions) ? report.schema.missingFunctions : [...REQUIRED_FUNCTIONS];
+  const missingTriggers: string[] = Array.isArray(report.schema?.missingTriggers) ? report.schema.missingTriggers : [...REQUIRED_TRIGGERS];
   const legacy = report.legacy || {};
   const organisationReady = report.organisation?.legacyWorkspaceMatch === true && report.organisation?.active === true;
   const dataBlockers: string[] = [
@@ -401,7 +420,7 @@ export function assessPreflight(report: any) {
   ];
   const schemaReady = missingMigrations.length === 0 && missingTables.length === 0 &&
     rlsDisabledTables.length === 0 && publicGrants.length === 0 &&
-    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0;
+    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0 && missingTriggers.length === 0;
   const dataChecksClear = dataBlockers.length === 0;
   return {
     schemaReady,
@@ -418,6 +437,7 @@ export function assessPreflight(report: any) {
       ...missingIndexes.map(value => 'index_missing:' + value),
       ...missingConstraints.map(value => 'constraint_missing:' + value),
       ...missingFunctions.map(value => 'function_missing:' + value),
+      ...missingTriggers.map(value => 'trigger_missing:' + value),
       ...dataBlockers,
       'full_legacy_dry_run_required_before_backfill',
       'restore_rehearsal_not_verified',
@@ -492,6 +512,7 @@ async function main() {
       missingIndexes: raw.schema.missingIndexes,
       missingConstraints: raw.schema.missingConstraints,
       missingFunctions: raw.schema.missingFunctions,
+      missingTriggers: raw.schema.missingTriggers,
     },
     legacy: raw.legacy,
     backfill: {
