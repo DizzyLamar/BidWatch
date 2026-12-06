@@ -884,6 +884,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
 
         const result = await scheduled.procurementDiscoveryHandler(undefined);
         assert.equal(result.statusCode, 200);
+        assert.ok('organisationsProcessed' in result, 'discovery must not be skipped while this test owns the isolated scan');
         assert.ok(result.organisationsProcessed >= 2);
         assert.equal(result.organisationsFailed, 0);
         assert.ok(result.sources.length > 0);
