@@ -110,11 +110,12 @@ The remediation branch `fix/phase2-preflight-schema-coverage` now:
 
 - Requires all seven pending migration versions.
 - Requires all three previously omitted tables.
-- Checks nine required public RPC names via `pg_proc` and fails `schemaReady` if any are absent.
+- Checks nine exact public RPC signatures with `to_regprocedure` and fails `schemaReady` if any are absent.
+- Checks all 17 indexes and all 68 explicitly named constraints plus four generated primary/unique key constraints across the seven migrations.
 - Includes `schema.missingFunctions` in the report.
-- Adds tests for a missing pending migration and missing RPC.
+- Adds regression assertions for all required tables, indexes, constraints and nine exact RPC signatures, plus missing-migration and missing-RPC failure cases.
 
-**Status:** implementation present in PR #36; CI and independent review pending. No production preflight has been run.
+**Status:** implementation present in PR #36; latest CI pending. Static migration-to-preflight comparison found no uncovered explicit tables, indexes or constraints. No production preflight has been run.
 
 Impact: a release gate could pass while `POST /api/organisations`, `POST /api/invitations/:id/accept`, and the resumable MANePS queue are non-functional. The queue at least degrades gracefully (see 5.5); the organisation and invitation endpoints would return HTTP 500.
 
@@ -150,7 +151,7 @@ Residual unknown: production RLS and grant state cannot be asserted without read
 ### 5.6 CI/CD and automation
 
 - `.github/workflows/ci.yml` runs typecheck, production build, `npm test`, and a local-Supabase tenant-integration job (L46–106).
-- Deployment (L109–145) runs only on a push to `main` whose commit message starts with `APPROVED DEPLOY: ` (L111). It triggers a Render deploy hook and waits for the expected commit via `/healthz`.
+- Deployment remains restricted to a push to `main` whose commit message starts with `APPROVED DEPLOY: `; the remediation branch adds an exact-commit read-only production schema preflight before the Render hook. It fails closed if required secrets are missing, the report SHA differs from `github.sha`, or `schemaReady` is false. This workflow change is pending CI and review; no Render hook was called.
 - `render.yaml` sets `autoDeployTrigger: off`.
 - Scheduled workflows: `maneps-detail-worker.yml` (`*/5`), `opportunity-scan.yml` (`*/30`), `reminders.yml` (`0 5 * * *` UTC = 07:00 Africa/Blantyre). These match `cron.json`.
 - No workflow applies Supabase migrations. `supabase/migrations` is only exercised by local `supabase start` in CI.
@@ -174,6 +175,16 @@ These prove the repository is internally consistent; they do **not** prove produ
 These guard against accidental production execution.
 
 ---
+
+## 5.9 Remediation branch verification update (2026-12-06)
+
+The remediation branch has since been updated beyond the original baseline assessment:
+
+- Static comparison of all seven migration files against the preflight constants: 14/14 tables, 17/17 indexes, 68/68 explicitly named constraints, and nine required public RPC signatures are represented. Four generated primary/unique constraints are also checked.
+- The preflight regression tests now assert the complete object inventories and fail-closed cases.
+- The Render deploy job now runs a read-only preflight against the exact commit before invoking the deploy hook. Missing credentials, connection failures, SHA mismatch or `schemaReady:false` stop the job.
+- The GitHub Actions workflows for the latest branch commit were observed as pending at the time of this update. No successful run is claimed.
+- No production database connection, migration, backfill, Render deployment, or manual production workflow dispatch was performed as part of this remediation.
 
 ## 6. Blocking and material findings
 
