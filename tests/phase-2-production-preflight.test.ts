@@ -217,6 +217,20 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /procurement_source_jobs_lease_check/);
   assert.match(sql, /organisation_subscriptions_status_check/);
   assert.match(sql, /organisation_subscriptions_organisation_id_key/);
+  for (const tableName of tableNames) assert.ok(sql.includes(tableName), `missing table check: ${tableName}`);
+  for (const indexName of indexNames) assert.ok(sql.includes(indexName), `missing index check: ${indexName}`);
+  for (const constraintName of constraintNames) assert.ok(sql.includes(constraintName), `missing constraint check: ${constraintName}`);
+  for (const signature of [
+    'public.manage_organisation_opportunity(text,uuid,uuid,uuid,uuid,text,uuid,jsonb,text)',
+    'public.create_bidwatch_organisation(uuid,text,text,text,text,text)',
+    'public.accept_bidwatch_invitation(uuid,uuid)',
+    'public.acquire_procurement_source_scan_lease(text,integer)',
+    'public.release_procurement_source_scan_lease(text,uuid)',
+    'public.enqueue_procurement_source_jobs(text,jsonb)',
+    'public.claim_procurement_source_jobs(text,integer,integer)',
+    'public.complete_procurement_source_job(uuid,uuid,jsonb)',
+    'public.fail_procurement_source_job(uuid,uuid,text)',
+  ]) assert.ok(sql.includes(signature), `missing function signature check: ${signature}`);
   for (const constraintName of constraintNames) assert.ok(sql.includes(constraintName), `missing constraint check: ${constraintName}`);
   assert.match(sql, /importedTenderScopeMismatch/);
   assert.match(sql, /has_any_column_privilege\('anon', c\.oid, 'SELECT'\)/);
