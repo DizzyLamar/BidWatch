@@ -277,6 +277,63 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       });
     }
 
+    await t.test('self-service organisation creation provisions the owner, profile and free subscription', async () => {
+      const newOwner = await createIdentity('self-service-owner');
+      const response = await apiRequest(newOwner, undefined, '/api/organisations', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Self Service Integration Workspace',
+          country: 'Malawi',
+          industry: 'Information Technology',
+          size: '2-10',
+          website: 'https://example.test',
+        }),
+      });
+      const body = await response.text();
+      assert.equal(response.status, 201, body);
+      const payload = JSON.parse(body) as { organisation: { id: string }; organisations: Array<{ id: string }> };
+      assert.ok(payload.organisation?.id);
+      assert.ok(payload.organisations.some(item => item.id === payload.organisation.id));
+      const organisationId = payload.organisation.id;
+      organisationIds.push(organisationId);
+
+      const { data: organisation, error: organisationError } = await admin
+        .from('organisations')
+        .select('id,name,country,industry,company_size,website,status,created_by')
+        .eq('id', organisationId).single();
+      assert.ifError(organisationError);
+      assert.equal(organisation.name, 'Self Service Integration Workspace');
+      assert.equal(organisation.country, 'Malawi');
+      assert.equal(organisation.industry, 'Information Technology');
+      assert.equal(organisation.company_size, '2-10');
+      assert.equal(organisation.website, 'https://example.test');
+      assert.equal(organisation.status, 'active');
+      assert.equal(organisation.created_by, newOwner);
+
+      const { data: ownerRole, error: ownerRoleError } = await admin
+        .from('organisation_roles').select('id,key').eq('organisation_id', organisationId).eq('key', 'owner').single();
+      assert.ifError(ownerRoleError);
+      assert.ok(ownerRole);
+      const { data: membership, error: membershipError } = await admin
+        .from('organisation_members').select('id,status,role_id').eq('organisation_id', organisationId).eq('user_id', newOwner).single();
+      assert.ifError(membershipError);
+      assert.equal(membership.status, 'active');
+      assert.equal(membership.role_id, ownerRole.id);
+
+      const { data: subscription, error: subscriptionError } = await admin
+        .from('organisation_subscriptions').select('plan_code,status').eq('organisation_id', organisationId).single();
+      assert.ifError(subscriptionError);
+      assert.deepEqual(subscription, { plan_code: 'free', status: 'active' });
+
+      const { data: profile, error: profileError } = await admin
+        .from('app_records').select('id,record').eq('table_name', 'users')
+        .eq('scope_type', 'global').contains('record', { userId: newOwner }).single();
+      assert.ifError(profileError);
+      assert.equal(profile.record.email, identities.find(identity => identity.id === newOwner)?.email);
+      assert.equal(profile.record.status, 'Active');
+      profileIds.push(profile.id);
+    });
+
     async function expectJson<T>(response: globalThis.Response, expectedStatus: number): Promise<T> {
       const body = await response.text();
       assert.equal(response.status, expectedStatus, body);
@@ -506,6 +563,11 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.ifError(acceptedMembershipError);
       assert.ok(acceptedMembership);
       assert.equal(acceptedMembership.status, 'active');
+
+      const replayResponse = await apiRequest(invitedUserId, undefined, `/api/invitations/${membership.id}/accept`, {
+        method: 'POST',
+      });
+      assert.equal(replayResponse.status, 403, 'an accepted invitation must not be reusable');
 
       const memberListResponse = await apiRequest(userA, orgA, '/api/admin/users');
       assert.equal(memberListResponse.status, 200);
