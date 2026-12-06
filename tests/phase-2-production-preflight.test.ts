@@ -153,6 +153,7 @@ function readyReport() {
       missingConstraints: [] as string[],
       missingFunctions: [] as string[],
       missingTriggers: [] as string[],
+      invalidFunctionGrants: [] as string[],
     },
     legacy: {
       updatesNotOrganisationScoped: 0,
@@ -212,6 +213,13 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /sourceRunOnlySourceCount/);
   assert.match(sql, /missingFunctions/);
   assert.match(sql, /missingTriggers/);
+  assert.match(sql, /invalidFunctionGrants/);
+  assert.match(sql, /has_function_privilege\('service_role'/);
+  assert.match(sql, /has_function_privilege\('anon'/);
+  assert.match(sql, /has_function_privilege\('authenticated'/);
+  assert.match(sql, /pi\.indisvalid/);
+  assert.match(sql, /pi\.indisready/);
+  assert.match(sql, /pc\.convalidated/);
   assert.match(sql, /organisation_opportunity_events_append_only/);
   assert.match(sql, /public\.create_bidwatch_organisation\(uuid,text,text,text,text,text\)/);
   assert.match(sql, /public\.accept_bidwatch_invitation\(uuid,uuid\)/);
@@ -280,6 +288,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   report.schema.missingConstraints = ['required_constraint'];
   report.schema.missingFunctions = ['public.create_bidwatch_organisation(uuid,text,text,text,text,text)'];
   report.schema.missingTriggers = ['organisation_opportunity_events_append_only'];
+  report.schema.invalidFunctionGrants = ['public.accept_bidwatch_invitation(uuid,uuid)'];
   report.legacy.importedTenderScopeMismatch = 1;
   report.legacy.sourceRunOnlySourceCount = 1;
   const result = assessPreflight(report);
@@ -293,6 +302,7 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   assert.ok(result.blockers.includes('constraint_missing:required_constraint'));
   assert.ok(result.blockers.includes('function_missing:public.create_bidwatch_organisation(uuid,text,text,text,text,text)'));
   assert.ok(result.blockers.includes('trigger_missing:organisation_opportunity_events_append_only'));
+  assert.ok(result.blockers.includes('function_grants_invalid:public.accept_bidwatch_invitation(uuid,uuid)'));
   assert.ok(result.blockers.includes('imported_tender_scope_mismatch'));
   assert.ok(result.blockers.includes('source_run_only_sources_require_validation'));
 });
