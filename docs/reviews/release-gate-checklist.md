@@ -55,14 +55,14 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 |---|---|---|---|
 | 2.1 | Preflight covers all seven pending migrations | **IMPLEMENTED — CI PENDING** | All seven versions added to `REQUIRED_MIGRATIONS`; F1 |
 | 2.2 | Preflight covers all new tables | **IMPLEMENTED — CI PENDING** | Subscription and two MANEPS queue tables added; F1 |
-| 2.3 | Preflight asserts required functions exist | **IMPLEMENTED — CI PENDING** | Nine exact public RPC signatures checked through `to_regprocedure`; queue indexes and new constraints included; F1 |
+| 2.3 | Preflight asserts required functions exist | **IMPLEMENTED — CI PENDING** | Nine exact public RPC signatures, all 17 migration indexes and all 68 explicitly named constraints plus four generated key constraints checked; F1 |
 | 2.4 | Preflight reports `schemaReady: true` for release commit | **UNVERIFIED** | Must run corrected preflight against an approved read-only target for exact release SHA |
 | 2.5 | Production migration ledger matches expected set | **UNVERIFIED** | No production read |
 | 2.6 | Production RLS/grant state matches migrations | **UNVERIFIED** | No production read |
 | 2.7 | Migration set is forward-only with restore-based rollback documented | **PASS** | No down migrations; must rely on restore |
 | 2.8 | Migration apply order validated against dependencies | **PASS** | See `migration-dependency-matrix.md` |
 
-**Mandatory before release:** fix F1 and re-run the preflight against an approved read-only production target for the exact release commit.
+**Mandatory before release:** CI must pass; verify required Actions secrets are configured without exposing values; run the exact-SHA read-only preflight through the deployment gate and confirm `schemaReady:true`. This does not authorize migrations, backfill or deployment.
 
 ---
 
@@ -114,7 +114,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 |---|---|---|---|
 | 6.1 | CI runs typecheck/build/tests/local integration | **PASS** | `ci.yml` |
 | 6.2 | Deployment gated on tests | **PASS** | `deploy` needs `[verify, tenant-integration]` |
-| 6.3 | Deployment gated on schema readiness | **FAIL** | F2 |
+| 6.3 | Deployment gated on schema readiness | **IMPLEMENTED — CI PENDING** | Read-only preflight runs before Render hook, bound to exact `github.sha`; missing secrets or `schemaReady:false` fail closed; F2 |
 | 6.4 | No workflow applies production migrations | **PASS** | Verified; intentional |
 | 6.5 | Render auto-deploy disabled | **PASS** | `render.yaml` |
 | 6.6 | Scheduled jobs match `cron.json` | **PASS** | Three workflows verified |
@@ -129,7 +129,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 |---|---|---|---|
 | 7.1 | Runbook lists all seven pending migrations | **IMPLEMENTED — REVIEW PENDING** | Runbook now lists all seven and adds object verification steps; F3 |
 | 7.2 | Runbook disposition remains BLOCKED until rehearsal | **PASS** | L18 |
-| 7.3 | Preflight instructions match corrected checks | **PARTIAL** | Code and runbook updated; CI and cross-document review pending |
+| 7.3 | Preflight instructions match corrected checks | **IMPLEMENTED — REVIEW PENDING** | Runbook now documents preflight secrets, exact-SHA binding and fail-closed deployment behaviour; CI pending |
 | 7.4 | Rollback procedure documented and rehearsed | **UNVERIFIED** | Restore-based only |
 | 7.5 | On-call and escalation contacts current | **UNVERIFIED** | Not inspected |
 
