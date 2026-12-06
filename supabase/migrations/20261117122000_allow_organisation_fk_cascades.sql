@@ -115,4 +115,3 @@ revoke all on function public.protect_owner_role_identity()
   from public, anon, authenticated;
 
 commit;
-;
