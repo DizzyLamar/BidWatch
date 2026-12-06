@@ -17,6 +17,19 @@ Do not apply these migrations or run the backfill in production until every gate
 
 **Current disposition:** BLOCKED. The restoration rehearsal has not been verified. No production migration, backfill, export, or deployment is authorized by this runbook.
 
+### CI deployment guard
+
+The Render deployment workflow now runs the production preflight immediately before invoking the Render deploy hook. It is a read-only inspection; it does not apply migrations or run a backfill. The check is bound to the exact commit being deployed and fails closed unless the report SHA matches `github.sha` and `assessment.schemaReady` is true.
+
+The workflow expects these GitHub Actions secrets to be configured by an authorized repository administrator:
+
+- `PHASE2_PREFLIGHT_DATABASE_URL` — the production PostgreSQL connection URL, restricted to the approved Supabase project and requiring SSL.
+- `PHASE2_PREFLIGHT_ORGANISATION_ID` — the UUID of the verified legacy workspace organisation.
+
+The project reference is fixed in the workflow allowlist. Secret values must never be placed in workflow files, logs, issue comments or this runbook. Missing secrets, an invalid connection, a release-SHA mismatch, or a schema readiness failure must stop the deployment before the Render hook is called.
+
+This gate only establishes schema readiness. It does not prove data readiness, restore readiness, backfill completion, or authorization to deploy. The separate approvals and operational gates above remain mandatory.
+
 ## 2. Read-only production baseline
 
 The preflight found the following aggregate state. These figures are a baseline to compare against immediately before execution; re-count before acting because production may have changed since the assessment.
