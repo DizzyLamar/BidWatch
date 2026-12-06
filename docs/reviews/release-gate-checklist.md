@@ -89,7 +89,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 | 4.3 | Lifecycle RPC covered by tests | **PASS** | `tests/tenant-opportunity-lifecycle.test.ts` |
 | 4.4 | MANePS queue RPCs covered by tests | **PASS** | `tests/maneps-job-queue.*` |
 | 4.5 | Queue fallback preserves records on failure | **PASS** | `canMarkSourceRecordsMissing` verified |
-| 4.6 | Opportunity persistence safe above 2,000 records | **FAIL** | F5 latent scaling defect |
+| 4.6 | Opportunity persistence safe above 2,000 records | **IMPLEMENTED — CI PENDING** | Cursor-paginated inventory and 2,001-row integration regression test; F5 |
 | 4.7 | Billing/plan enforcement consistent with schema | **FAIL** | `organisation_subscriptions` unused; F6 |
 
 ---
