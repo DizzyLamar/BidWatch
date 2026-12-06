@@ -9,7 +9,7 @@ import { createTenantOpportunityLifecycleService, type TenantOpportunityClassifi
 import { procurementReadRepository, type OpportunityState } from './procurement-repository';
 import { runOrganisationTasks } from './scheduled-jobs';
 import { buildOpportunityShadowComparison } from './opportunity-shadow';
-import { manepsJobQueue } from './maneps-job-queue';
+import { isManepsQueueUnavailableError, manepsJobQueue } from './maneps-job-queue';
 
 const now = () => new Date().toISOString();
 
@@ -404,9 +404,11 @@ async function withManepsScanLease<T>(
   let leaseToken: string | null;
   try {
     leaseToken = await manepsJobQueue.acquireScanLease(3600);
-  } catch {
-    // Before the queue migration is installed, discovery uses its explicitly
-    // incomplete legacy fallback. Do not block the existing feed.
+  } catch (error) {
+    // Only bypass the lease when the queue schema/configuration is genuinely
+    // unavailable. A transient database/network failure must fail closed;
+    // otherwise two scans could run concurrently without mutual exclusion.
+    if (!isManepsQueueUnavailableError(error)) throw error;
     return { skipped: false, value: await work() };
   }
   if (!leaseToken) return { skipped: true };
