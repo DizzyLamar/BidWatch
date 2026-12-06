@@ -376,6 +376,21 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.equal(stale.record.sourceStatus, 'not-seen', 'an older omitted record must be reconciled from later pages');
     });
 
+    await t.test('self-service organisation creation rejects an unverified Auth identity', async () => {
+      const unverifiedUser = await createIdentity('unverified-owner');
+      assert.ok(databaseUrl, 'DB_URL is required for local Auth fixture setup.');
+      const localHost = new URL(databaseUrl!).hostname;
+      assert.ok(['127.0.0.1', 'localhost', '::1'].includes(localHost), 'Refusing Auth fixture mutation against a remote database.');
+      execFileSync('psql', [databaseUrl!, '-v', 'ON_ERROR_STOP=1', '-c',
+        `UPDATE auth.users SET email_confirmed_at = NULL, confirmed_at = NULL WHERE id = '${unverifiedUser}'::uuid;`],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      const response = await apiRequest(unverifiedUser, undefined, '/api/organisations', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Unverified Workspace', country: 'Malawi' }),
+      });
+      assert.equal(response.status, 403, 'an unverified Auth identity must not create an organisation');
+    });
+
     await t.test('self-service organisation creation provisions the owner, profile and free subscription', async () => {
       const newOwner = await createIdentity('self-service-owner');
       const response = await apiRequest(newOwner, undefined, '/api/organisations', {
@@ -718,6 +733,20 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       const mismatchedResponse = await apiRequest(mismatchedInvite.userId, undefined,
         `/api/invitations/${mismatchedInvite.membershipId}/accept`, { method: 'POST' });
       assert.equal(mismatchedResponse.status, 403, 'a verified email that differs from the invited profile must be rejected');
+      const inactiveInvite = await createPendingInvite('inactive-organisation');
+      const { error: suspendError } = await admin.from('organisations')
+        .update({ status: 'suspended' }).eq('id', orgA);
+      assert.ifError(suspendError);
+      try {
+        const inactiveResponse = await apiRequest(inactiveInvite.userId, undefined,
+          `/api/invitations/${inactiveInvite.membershipId}/accept`, { method: 'POST' });
+        assert.equal(inactiveResponse.status, 403, 'an invitation to a suspended organisation must be rejected');
+      } finally {
+        const { error: restoreError } = await admin.from('organisations')
+          .update({ status: 'active' }).eq('id', orgA);
+        assert.ifError(restoreError);
+      }
+
 
 
       const memberListResponse = await apiRequest(userA, orgA, '/api/admin/users');
