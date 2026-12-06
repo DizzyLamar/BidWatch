@@ -332,7 +332,7 @@ async function fetchPublicListingPages(startUrl: string) {
   return { pages, failedCount, hasMore: Boolean(nextUrl && pages.length >= MAX_PUBLIC_LISTING_PAGES) };
 }
 
-function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[number], pageUrl = source.url) {
+function publicCandidates(html: string, source: typeof OPPORTUNITY_SOURCES[number], pageUrl: string = source.url) {
   const candidates: Array<Record<string, unknown>> = [];
   for (const row of extractRows(html)) {
     const joined = row.cells.join(' ');
@@ -581,6 +581,25 @@ async function scanCareersMalawi(): Promise<OpportunitySourceResult[]> {
     scanCareersMalawiPage(consultancySource),
   ]);
 }
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (!items.length) return [];
+  const workerCount = Math.min(items.length, Math.max(1, Math.floor(concurrency) || 1));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index], index);
+    }
+  }));
+  return results;
+}
+
 async function scanPublicPage(source: typeof OPPORTUNITY_SOURCES[number]): Promise<OpportunitySourceResult> {
   const started = Date.now();
   try {
@@ -1046,5 +1065,5 @@ export async function listOpportunityUpdates(limit = 5000, industry?: string | n
       (b.relevanceScore || 0) - (a.relevanceScore || 0) ||
       new Date(b.lastSeenAt || b.firstSeenAt).getTime() - new Date(a.lastSeenAt || a.firstSeenAt).getTime()
     )
-    .slice(0, limit);
+    .slice(0, safeLimit);
 }
