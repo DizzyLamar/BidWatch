@@ -185,6 +185,8 @@ The remediation branch has since been updated beyond the original baseline asses
 - The Render deploy job now runs a read-only preflight against the exact commit before invoking the deploy hook. Missing credentials, connection failures, SHA mismatch or `schemaReady:false` stop the job.
 - The GitHub Actions workflows for the latest branch commit were observed as pending at the time of this update. No successful run is claimed.
 - No production database connection, migration, backfill, Render deployment, or manual production workflow dispatch was performed as part of this remediation.
+- F4 integration coverage now includes verified/unverified organisation creation and invitation success, replay, expiry, email mismatch and suspended-organisation rejection.
+- F5 now scans the full tenant opportunity inventory through cursor pagination; the integration regression test places matching and stale records beyond the first page.
 
 ## 6. Blocking and material findings
 
@@ -193,10 +195,10 @@ Full detail and remediation are in `findings-and-remediation.md`. Summary:
 | ID | Severity | Finding |
 |---|---|---|
 | F1 | High | Remediated in PR #36 branch; CI pending |
-| F2 | High | Deployment is not gated on schema readiness; code calling pending RPCs can ship first |
+| F2 | High | Exact-SHA read-only schema gate added before Render hook in PR #36; CI pending |
 | F3 | Medium | Runbook updated in PR #36 branch; review pending |
-| F4 | Medium | Organisation provisioning and negative invitation cases remain untested; invitation happy path exists |
-| F5 | Medium | `persistOpportunityUpdates` reads only 2,000 newest records, risking duplicates and missed `not-seen` at scale |
+| F4 | Medium | Provisioning and invitation security test matrix added in PR #36; CI pending |
+| F5 | Medium | Cursor pagination and 2,001-record regression test added in PR #36; CI pending |
 | F6 | Low | `organisation_subscriptions` is created but never used; no plan/billing enforcement exists |
 | F7 | Low | Preflight refuses a dirty tree, so it cannot run on the staged-rename release tree |
 
