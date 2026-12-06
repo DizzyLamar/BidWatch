@@ -24,7 +24,7 @@
 ## F1 — Preflight can approve an incomplete schema
 
 **Severity:** High
-**Status:** Remediated in branch; CI verification pending
+**Status:** Remediated in branch; current-head CI pending
 **Evidence class:** Verified before remediation; code change now present in branch
 
 **Original evidence**
@@ -36,10 +36,11 @@
 
 - `REQUIRED_MIGRATIONS` now contains all seven pending versions in timestamp order.
 - `REQUIRED_TABLES` now includes `organisation_subscriptions`, `procurement_source_jobs`, and `procurement_source_scan_leases`.
-- `REQUIRED_FUNCTIONS` now checks nine exact application-facing lifecycle, organisation, invitation, queue and lease RPC signatures plus the append-only trigger function with `to_regprocedure`.
+- `REQUIRED_FUNCTIONS` checks nine exact application-facing lifecycle, organisation, invitation, queue and lease RPC signatures plus the append-only trigger function with `to_regprocedure`.
 - `REQUIRED_TRIGGERS` checks the lifecycle append-only trigger on `organisation_opportunity_events`; `schemaReady` fails closed if it or its function is missing.
-- The preflight checks all 17 migration indexes, 68 explicitly named constraints and four generated key constraints, and reports missing functions and triggers.
-- `tests/phase-2-production-preflight.test.ts` asserts the complete required object inventory and missing migration, RPC and trigger failure cases.
+- The preflight checks all 17 migration indexes are both valid and ready, all 68 explicitly named constraints are validated, and four generated key constraints exist.
+- It verifies the nine application RPCs are executable by `service_role` but not by `anon` or `authenticated`; the trigger function must not be browser-executable.
+- `tests/phase-2-production-preflight.test.ts` asserts the complete required object inventory, index/constraint validity, least-privilege RPC grants, and fail-closed cases.
 
 The preflight is still a read-only inspection only. This change has not been run against production.
 
@@ -53,10 +54,10 @@ The preflight can return `schemaReady: true` while migrations `20261129100000`, 
 
 A release operator could therefore believe the schema is complete when it is not.
 
-**Verification still required**
+**Verification status**
 
-- Run `npm run typecheck`, `npm test`, and the local Supabase integration suite in CI.
-- Inspect the generated SQL against a disposable local Supabase database to verify the `pg_proc` check behaves as intended.
+- The prior complete CI run passed the earlier preflight implementation. The current grant/validity hardening is awaiting a fresh typecheck, unit and local integration run.
+- The preflight SQL is exercised by unit assertions; no production preflight has been run.
 - Do not run the corrected preflight against production without separate explicit read-only approval.
 
 **Rollout guard**
