@@ -3,7 +3,8 @@
 | Field | Value |
 |---|---|
 | Assessment date | 2026-12-06 |
-| Repository HEAD | `f4381df` |
+| Review baseline | `f4381df` |
+| Remediation branch | `fix/phase2-preflight-schema-coverage` |
 | Target | Production Supabase `morqfszgazeotndgbvfl` and Render `bidwatch` |
 | Current disposition | **BLOCKED** |
 | Production changes performed | **None** |
@@ -52,10 +53,10 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
-| 2.1 | Preflight covers all seven pending migrations | **FAIL** | `REQUIRED_MIGRATIONS` has four; F1 |
-| 2.2 | Preflight covers all new tables | **FAIL** | Three tables omitted; F1 |
-| 2.3 | Preflight asserts required functions exist | **FAIL** | No function check; F1 |
-| 2.4 | Preflight reports `schemaReady: true` for release commit | **UNVERIFIED** | Cannot trust until 2.1–2.3 fixed |
+| 2.1 | Preflight covers all seven pending migrations | **IMPLEMENTED — CI PENDING** | All seven versions added to `REQUIRED_MIGRATIONS`; F1 |
+| 2.2 | Preflight covers all new tables | **IMPLEMENTED — CI PENDING** | Subscription and two MANEPS queue tables added; F1 |
+| 2.3 | Preflight asserts required functions exist | **IMPLEMENTED — CI PENDING** | Nine required public RPC names checked through `pg_proc`; F1 |
+| 2.4 | Preflight reports `schemaReady: true` for release commit | **UNVERIFIED** | Must run corrected preflight against an approved read-only target for exact release SHA |
 | 2.5 | Production migration ledger matches expected set | **UNVERIFIED** | No production read |
 | 2.6 | Production RLS/grant state matches migrations | **UNVERIFIED** | No production read |
 | 2.7 | Migration set is forward-only with restore-based rollback documented | **PASS** | No down migrations; must rely on restore |
@@ -83,8 +84,8 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
-| 4.1 | Organisation creation path tested against pending RPC | **FAIL** | No test; F4 |
-| 4.2 | Invitation acceptance path tested against pending RPC | **FAIL** | No test; F4 |
+| 4.1 | Organisation creation path tested against pending RPC | **FAIL** | No integration test for `POST /api/organisations`; F4 |
+| 4.2 | Invitation acceptance path tested against pending RPC | **PARTIAL** | Existing local integration test covers successful HTTP route; negative security cases remain; F4 |
 | 4.3 | Lifecycle RPC covered by tests | **PASS** | `tests/tenant-opportunity-lifecycle.test.ts` |
 | 4.4 | MANePS queue RPCs covered by tests | **PASS** | `tests/maneps-job-queue.*` |
 | 4.5 | Queue fallback preserves records on failure | **PASS** | `canMarkSourceRecordsMissing` verified |
@@ -126,9 +127,9 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
-| 7.1 | Runbook lists all seven pending migrations | **FAIL** | Lists four; F3 |
+| 7.1 | Runbook lists all seven pending migrations | **IMPLEMENTED — REVIEW PENDING** | Runbook now lists all seven and adds object verification steps; F3 |
 | 7.2 | Runbook disposition remains BLOCKED until rehearsal | **PASS** | L18 |
-| 7.3 | Preflight instructions match corrected checks | **FAIL** | Depends on F1 |
+| 7.3 | Preflight instructions match corrected checks | **PARTIAL** | Code and runbook updated; CI and cross-document review pending |
 | 7.4 | Rollback procedure documented and rehearsed | **UNVERIFIED** | Restore-based only |
 | 7.5 | On-call and escalation contacts current | **UNVERIFIED** | Not inspected |
 
@@ -155,7 +156,7 @@ A release is authorized only when every mandatory gate is PASS and the approval 
 
 A production release may proceed only when:
 
-1. F1, F2, F3, and F4 are remediated and reviewed.
+1. F1 and F3 remediation in `fix/phase2-preflight-schema-coverage` passes CI and is reviewed; F2 and F4 remain open.
 2. F5 is either fixed or explicitly accepted with a documented trigger threshold.
 3. The restore rehearsal is verified.
 4. The corrected preflight reports `schemaReady: true` for the release SHA against an approved read-only target.
