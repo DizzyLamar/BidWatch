@@ -6,6 +6,9 @@ const REQUIRED_MIGRATIONS = [
   '20261119070000',
   '20261119071000',
   '20261129033000',
+  '20261129100000',
+  '20261129103000',
+  '20261130131407',
 ] as const;
 const REQUIRED_TABLES = [
   'procurement_sources',
@@ -19,6 +22,20 @@ const REQUIRED_TABLES = [
   'legacy_opportunity_backfill_runs',
   'legacy_opportunity_backfill_records',
   'organisation_opportunity_events',
+  'organisation_subscriptions',
+  'procurement_source_jobs',
+  'procurement_source_scan_leases',
+] as const;
+const REQUIRED_FUNCTIONS = [
+  'manage_organisation_opportunity',
+  'create_bidwatch_organisation',
+  'accept_bidwatch_invitation',
+  'acquire_procurement_source_scan_lease',
+  'release_procurement_source_scan_lease',
+  'enqueue_procurement_source_jobs',
+  'claim_procurement_source_jobs',
+  'complete_procurement_source_job',
+  'fail_procurement_source_job',
 ] as const;
 const REQUIRED_INDEXES = [
   'canonical_opportunity_sources_active_observation_uidx',
@@ -138,6 +155,15 @@ SELECT jsonb_build_object(
         SELECT 1 FROM pg_constraint pc
         JOIN pg_namespace pn ON pn.oid = pc.connamespace
         WHERE pn.nspname = 'public' AND pc.conname = expected.constraint_name
+      )
+    ),
+    'missingFunctions', (
+      SELECT coalesce(jsonb_agg(expected.function_name ORDER BY expected.function_name), '[]'::jsonb)
+      FROM unnest(ARRAY[${REQUIRED_FUNCTIONS.map(v => "'" + v + "'").join(',')}]) AS expected(function_name)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = expected.function_name AND p.prokind = 'f'
       )
     )
   ),
@@ -293,6 +319,7 @@ export function assessPreflight(report: any) {
   const missingServiceRoleSelect: string[] = tables.filter((table: any) => table.exists && !table.serviceRoleSelect).map((table: any) => table.name);
   const missingIndexes: string[] = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
   const missingConstraints: string[] = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
+  const missingFunctions: string[] = Array.isArray(report.schema?.missingFunctions) ? report.schema.missingFunctions : [...REQUIRED_FUNCTIONS];
   const legacy = report.legacy || {};
   const organisationReady = report.organisation?.legacyWorkspaceMatch === true && report.organisation?.active === true;
   const dataBlockers: string[] = [
@@ -311,7 +338,7 @@ export function assessPreflight(report: any) {
   ];
   const schemaReady = missingMigrations.length === 0 && missingTables.length === 0 &&
     rlsDisabledTables.length === 0 && publicGrants.length === 0 &&
-    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0;
+    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0;
   const dataChecksClear = dataBlockers.length === 0;
   return {
     schemaReady,
@@ -327,6 +354,7 @@ export function assessPreflight(report: any) {
       ...missingServiceRoleSelect.map(value => 'service_role_select_missing:' + value),
       ...missingIndexes.map(value => 'index_missing:' + value),
       ...missingConstraints.map(value => 'constraint_missing:' + value),
+      ...missingFunctions.map(value => 'function_missing:' + value),
       ...dataBlockers,
       'full_legacy_dry_run_required_before_backfill',
       'restore_rehearsal_not_verified',
@@ -400,6 +428,7 @@ async function main() {
       tableChecks: raw.schema.tables,
       missingIndexes: raw.schema.missingIndexes,
       missingConstraints: raw.schema.missingConstraints,
+      missingFunctions: raw.schema.missingFunctions,
     },
     legacy: raw.legacy,
     backfill: {
