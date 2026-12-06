@@ -100,4 +100,3 @@ grant execute on function public.create_notification_once(uuid, jsonb)
   to service_role;
 
 commit;
-;
