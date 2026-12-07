@@ -17,6 +17,57 @@ Do not apply these migrations or run the backfill in production until every gate
 
 **Current disposition:** BLOCKED. The restoration rehearsal has not been verified. No production migration, backfill, export, or deployment is authorized by this runbook.
 
+### CI deployment guard
+
+The Render deployment workflow now runs the production preflight immediately before invoking the Render deploy hook. It is a read-only inspection; it does not apply migrations or run a backfill. The check is bound to the exact commit being deployed and fails closed unless the report SHA matches `github.sha` and `assessment.schemaReady` is true.
+
+The workflow expects these GitHub Actions secrets to be configured by an authorized repository administrator:
+
+- `PHASE2_PREFLIGHT_DATABASE_URL` — the production PostgreSQL connection URL, restricted to the approved Supabase project and requiring SSL.
+- `PHASE2_PREFLIGHT_ORGANISATION_ID` — the UUID of the verified legacy workspace organisation.
+
+The project reference is fixed in the workflow allowlist. Secret values must never be placed in workflow files, logs, issue comments or this runbook. Missing secrets, an invalid connection, a release-SHA mismatch, or a schema readiness failure must stop the deployment before the Render hook is called.
+
+#### Configure the two preflight secrets
+
+An authorized repository administrator should configure these in GitHub:
+
+1. Open the `DizzyLamar/BidWatch` repository.
+2. Go to **Settings → Secrets and variables → Actions**.
+3. Under **Repository secrets**, choose **New repository secret**.
+4. Add the exact names above. GitHub will not display the saved values afterward.
+
+For `PHASE2_PREFLIGHT_DATABASE_URL`, use the production Supabase PostgreSQL connection URI for project `morqfszgazeotndgbvfl`. The script accepts either:
+- The project's direct database endpoint on port `5432`, username `postgres`; or
+- Its **session-mode** pooler endpoint on port `5432`, username `postgres.morqfszgazeotndgbvfl`.
+
+The URI must target database `postgres` and include `?sslmode=require`. Shape examples (placeholders only):
+
+```text
+postgresql://postgres:<URL-encoded-password>@db.morqfszgazeotndgbvfl.supabase.co:5432/postgres?sslmode=require
+postgresql://postgres.morqfszgazeotndgbvfl:<URL-encoded-password>@aws-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+```
+
+Use the connection details shown by the Supabase project's **Connect** panel. URL-encode special characters in the password. Do not use the transaction-mode pooler endpoint or paste the URI into chat.
+
+For `PHASE2_PREFLIGHT_ORGANISATION_ID`, enter the UUID of the existing organisation whose slug is `legacy-bidwatch-workspace`. An administrator can identify the row in the Supabase Table Editor under `public.organisations`; copy only its `id` value into the GitHub secret. Do not substitute an organisation name, slug, or a newly created test organisation.
+
+The workflow also expects the existing `RENDER_DEPLOY_HOOK_URL` secret for the eventual deploy step. Do not change or test that hook as part of secret setup.
+
+**How to run a preflight without deploying:** after the authorized administrator has configured the secrets and the owner has explicitly authorized a read-only production inspection, open the repository's **Actions → BidWatch CI → Run workflow**, select branch `main`, and run it. This manual run executes the repository checks and isolated local Supabase tests, then runs the production schema preflight. The Render deploy job is restricted to an approved `push` event and is skipped for `workflow_dispatch`; the manual preflight cannot invoke the Render hook.
+
+**Expected behaviour:**
+- Adding these secrets alone does not run anything.
+- Pull-request CI runs tests and skips the production preflight and Render deployment.
+- The manual `workflow_dispatch` path on `main` runs the read-only production preflight and never deploys.
+- A successful schema-preflight job means only that the schema checks passed for the exact checked-out SHA. Review the JSON report's `assessment.blockers` separately: data readiness and restore rehearsal remain false, and separate migration/backfill/deployment approvals remain required.
+- On a future, separately approved `APPROVED DEPLOY:` push to `main`, the same preflight runs before Render. Render is called only if it succeeds and reports `assessment.schemaReady: true`.
+- A missing/invalid secret, connection error, SHA mismatch or schema blocker fails before the Render hook.
+
+Neither adding secrets nor running the manual read-only preflight authorizes a migration, backfill or deployment.
+
+This gate only establishes schema readiness. It does not prove data readiness, restore readiness, backfill completion, or authorization to deploy. The separate approvals and operational gates above remain mandatory.
+
 ## 2. Read-only production baseline
 
 The preflight found the following aggregate state. These figures are a baseline to compare against immediately before execution; re-count before acting because production may have changed since the assessment.
@@ -50,8 +101,11 @@ Apply only the following repository migrations, in timestamp order, after the re
 2. `20261119070000_phase2b_source_observation_seed_method.sql` — permits the explicit `source_observation_seed` match method used by the legacy seed path.
 3. `20261119071000_phase2b_backfill_checkpoints.sql` — creates the durable run and per-record checkpoint ledger.
 4. `20261129033000_phase2c_tenant_opportunity_lifecycle.sql` — adds the tenant-scoped lifecycle event table, composite parent relationship, and append-only enforcement.
+5. `20261129100000_self_service_organisation_provisioning.sql` — adds organisation profile fields, the organisation subscription foundation, and the service-role-only `create_bidwatch_organisation` RPC.
+6. `20261129103000_secure_invitation_acceptance.sql` — adds the service-role-only `accept_bidwatch_invitation` RPC for verified, single-use invitation acceptance.
+7. `20261130131407_maneps_resumable_detail_queue.sql` — adds the MANEPS detail-job and scan-lease tables plus enqueue, claim, complete, fail, acquire-lease and release-lease RPCs.
 
-Do not reorder, squash, edit, or selectively omit these migrations during production execution. Confirm the migration history after each file before proceeding to the next. Each migration is transaction-wrapped; a failed migration must be investigated before retrying. Do not manually mark a migration as applied.
+Do not reorder, squash, edit, or selectively omit these seven migrations during production execution. The preflight must report all seven versions as applied and all required tables, indexes, constraints and RPCs present before schema readiness can pass. Confirm the migration history after each file before proceeding to the next. Each migration is transaction-wrapped; a failed migration must be investigated before retrying. Do not manually mark a migration as applied.
 
 ### Schema verification after each migration
 
@@ -59,6 +113,9 @@ Do not reorder, squash, edit, or selectively omit these migrations during produc
 - After step 2, confirm the source-link method constraint includes `source_observation_seed`.
 - After step 3, confirm `legacy_opportunity_backfill_runs` and `legacy_opportunity_backfill_records` exist, with RLS enabled and no browser-role grants.
 - After step 4, confirm `organisation_opportunity_events` exists, its parent FK includes both organisation and opportunity IDs, and its update/delete rejection trigger is present.
+- After step 5, confirm `organisation_subscriptions` exists with RLS enabled and browser roles revoked, and `create_bidwatch_organisation(uuid, text, text, text, text, text)` exists with execute granted only to `service_role`.
+- After step 6, confirm `accept_bidwatch_invitation(uuid, uuid)` exists with execute granted only to `service_role`.
+- After step 7, confirm `procurement_source_jobs` and `procurement_source_scan_leases` exist with RLS enabled and browser roles revoked; verify all six queue/lease RPCs exist and are executable only by `service_role`.
 
 For all Phase 2 tables, verify RLS is enabled. Verify `anon` and `authenticated` have no table privileges. Verify service-role access is limited to the grants defined in the migrations; in particular, observation versions and lifecycle events are append-only for the application service.
 

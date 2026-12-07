@@ -35,6 +35,9 @@ const tableNames = [
   'legacy_opportunity_backfill_runs',
   'legacy_opportunity_backfill_records',
   'organisation_opportunity_events',
+  'organisation_subscriptions',
+  'procurement_source_jobs',
+  'procurement_source_scan_leases',
 ];
 
 const indexNames = [
@@ -53,21 +56,91 @@ const indexNames = [
   'legacy_opportunity_backfill_one_active_run_per_org_uidx',
   'legacy_opportunity_backfill_records_run_status_idx',
   'organisation_opportunity_events_tenant_parent_created_idx',
+  'procurement_source_jobs_pending_idx',
+  'procurement_source_jobs_expired_lease_idx',
 ];
 
 const constraintNames = [
+  'procurement_sources_key_nonempty',
+  'procurement_sources_name_nonempty',
+  'procurement_sources_adapter_nonempty',
+  'procurement_sources_status_check',
+  'procurement_source_runs_scan_type_check',
+  'procurement_source_runs_status_check',
+  'procurement_source_runs_counts_nonnegative',
+  'procurement_source_runs_metadata_object',
+  'procurement_source_runs_completion_check',
+  'procurement_observations_source_key_unique',
+  'procurement_observations_source_key_nonempty',
+  'procurement_observations_url_nonempty',
+  'procurement_observations_title_nonempty',
+  'procurement_observations_hash_nonempty',
+  'procurement_observations_document_links_array',
+  'procurement_observations_raw_payload_object',
+  'procurement_observations_status_check',
+  'procurement_observations_seen_order_check',
+  'procurement_observation_versions_number_check',
+  'procurement_observation_versions_snapshot_object',
+  'procurement_observation_versions_hash_nonempty',
+  'procurement_observation_versions_number_unique',
+  'procurement_observation_versions_hash_unique',
+  'canonical_opportunities_key_nonempty',
+  'canonical_opportunities_title_nonempty',
+  'canonical_opportunities_status_check',
   'canonical_opportunity_sources_method_check',
+  'canonical_opportunity_sources_confidence_check',
+  'canonical_opportunity_sources_review_check',
+  'canonical_opportunity_sources_reviewed_at_check',
+  'canonical_opportunity_events_type_check',
+  'canonical_opportunity_events_related_check',
+  'canonical_opportunity_events_observation_check',
+  'canonical_opportunity_events_details_object',
+  'canonical_opportunity_events_reason_nonempty',
+  'organisation_opportunities_org_canonical_unique',
+  'organisation_opportunities_owner_membership_fk',
+  'organisation_opportunities_state_check',
+  'organisation_opportunities_fit_check',
+  'organisation_opportunities_score_check',
+  'organisation_opportunities_categories_array',
+  'organisation_opportunities_terms_array',
+  'organisation_opportunities_dismissed_check',
   'legacy_opportunity_backfill_runs_status_check',
+  'legacy_opportunity_backfill_runs_summary_object',
+  'legacy_opportunity_backfill_runs_completion_check',
+  'legacy_opportunity_backfill_records_pk',
   'legacy_opportunity_backfill_records_collection_check',
   'legacy_opportunity_backfill_records_status_check',
+  'legacy_opportunity_backfill_records_targets_object',
+  'legacy_opportunity_backfill_records_findings_array',
   'organisation_opportunities_org_id_unique',
-  'organisation_opportunity_events_parent_fk',
   'organisation_opportunity_events_type_check',
+  'organisation_opportunity_events_from_state_check',
+  'organisation_opportunity_events_to_state_check',
+  'organisation_opportunity_events_details_object',
+  'organisation_opportunity_events_reason_length',
+  'organisation_opportunity_events_parent_fk',
+  'organisation_subscriptions_pkey',
+  'organisation_subscriptions_organisation_id_key',
+  'organisation_subscriptions_plan_nonempty',
+  'organisation_subscriptions_status_check',
+  'procurement_source_jobs_external_id_nonempty',
+  'procurement_source_jobs_hash_nonempty',
+  'procurement_source_jobs_index_object',
+  'procurement_source_jobs_detail_object',
+  'procurement_source_jobs_status_check',
+  'procurement_source_jobs_attempts_check',
+  'procurement_source_jobs_lease_check',
+  'procurement_source_jobs_source_external_unique',
+  'procurement_source_jobs_pkey',
+  'procurement_source_scan_leases_pkey',
 ];
 
 function readyReport() {
   return {
-    migrationVersions: ['20261118065732', '20261119070000', '20261119071000', '20261129033000'],
+    migrationVersions: [
+      '20261118065732', '20261119070000', '20261119071000', '20261129033000',
+      '20261129100000', '20261129103000', '20261130131407',
+    ],
     organisation: { legacyWorkspaceMatch: true, active: true },
     schema: {
       tables: tableNames.map(name => ({
@@ -78,6 +151,9 @@ function readyReport() {
       })),
       missingIndexes: [] as string[],
       missingConstraints: [] as string[],
+      missingFunctions: [] as string[],
+      missingTriggers: [] as string[],
+      invalidFunctionGrants: [] as string[],
     },
     legacy: {
       updatesNotOrganisationScoped: 0,
@@ -135,6 +211,43 @@ test('preflight SQL is read-only and returns aggregates rather than legacy paylo
   assert.match(sql, /supabase_migrations\.schema_migrations/);
   assert.match(sql, /legacy-bidwatch-workspace/);
   assert.match(sql, /sourceRunOnlySourceCount/);
+  assert.match(sql, /missingFunctions/);
+  assert.match(sql, /missingTriggers/);
+  assert.match(sql, /invalidFunctionGrants/);
+  assert.match(sql, /has_function_privilege\('service_role'/);
+  assert.match(sql, /has_function_privilege\('anon'/);
+  assert.match(sql, /has_function_privilege\('authenticated'/);
+  assert.match(sql, /'TRUNCATE'/);
+  assert.match(sql, /'REFERENCES'/);
+  assert.match(sql, /'TRIGGER'/);
+  assert.match(sql, /pi\.indisvalid/);
+  assert.match(sql, /pi\.indisready/);
+  assert.match(sql, /pc\.convalidated/);
+  assert.match(sql, /organisation_opportunity_events_append_only/);
+  assert.match(sql, /public\.create_bidwatch_organisation\(uuid,text,text,text,text,text\)/);
+  assert.match(sql, /public\.accept_bidwatch_invitation\(uuid,uuid\)/);
+  assert.match(sql, /public\.claim_procurement_source_jobs\(text,integer,integer\)/);
+  assert.match(sql, /procurement_source_jobs_pending_idx/);
+  assert.match(sql, /procurement_source_jobs_lease_check/);
+  assert.match(sql, /organisation_subscriptions_status_check/);
+  assert.match(sql, /organisation_subscriptions_organisation_id_key/);
+  for (const tableName of tableNames) assert.ok(sql.includes(tableName), `missing table check: ${tableName}`);
+  for (const indexName of indexNames) assert.ok(sql.includes(indexName), `missing index check: ${indexName}`);
+  for (const constraintName of constraintNames) assert.ok(sql.includes(constraintName), `missing constraint check: ${constraintName}`);
+  for (const triggerName of ['organisation_opportunity_events_append_only']) assert.ok(sql.includes(triggerName), `missing trigger check: ${triggerName}`);
+  for (const signature of [
+    'public.manage_organisation_opportunity(text,uuid,uuid,uuid,uuid,text,uuid,jsonb,text)',
+    'public.create_bidwatch_organisation(uuid,text,text,text,text,text)',
+    'public.accept_bidwatch_invitation(uuid,uuid)',
+    'public.acquire_procurement_source_scan_lease(text,integer)',
+    'public.release_procurement_source_scan_lease(text,uuid)',
+    'public.enqueue_procurement_source_jobs(text,jsonb)',
+    'public.claim_procurement_source_jobs(text,integer,integer)',
+    'public.complete_procurement_source_job(uuid,uuid,jsonb)',
+    'public.fail_procurement_source_job(uuid,uuid,text)',
+    'public.reject_organisation_opportunity_event_mutation()',
+  ]) assert.ok(sql.includes(signature), `missing function signature check: ${signature}`);
+  for (const constraintName of constraintNames) assert.ok(sql.includes(constraintName), `missing constraint check: ${constraintName}`);
   assert.match(sql, /importedTenderScopeMismatch/);
   assert.match(sql, /has_any_column_privilege\('anon', c\.oid, 'SELECT'\)/);
   assert.match(sql, /has_any_column_privilege\('authenticated', c\.oid, 'UPDATE'\)/);
@@ -159,6 +272,16 @@ test('assessment fails closed until restoration and separate approvals exist', (
   assert.ok(result.blockers.includes('separate_backfill_approval_required'));
 });
 
+test('assessment blocks every pending migration and required RPC when absent', () => {
+  const report = readyReport();
+  report.migrationVersions = report.migrationVersions.filter(version => version !== '20261129103000');
+  report.schema.missingFunctions = ['public.accept_bidwatch_invitation(uuid,uuid)'];
+  const result = assessPreflight(report);
+  assert.equal(result.schemaReady, false);
+  assert.ok(result.blockers.includes('migration_not_applied:20261129103000'));
+  assert.ok(result.blockers.includes('function_missing:public.accept_bidwatch_invitation(uuid,uuid)'));
+});
+
 test('assessment blocks missing schema objects, public grants and unsafe legacy references', () => {
   const report = readyReport();
   report.schema.tables[0].exists = false;
@@ -166,6 +289,9 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   report.schema.tables[2].authenticatedColumnAccess = true;
   report.schema.missingIndexes = ['required_index'];
   report.schema.missingConstraints = ['required_constraint'];
+  report.schema.missingFunctions = ['public.create_bidwatch_organisation(uuid,text,text,text,text,text)'];
+  report.schema.missingTriggers = ['organisation_opportunity_events_append_only'];
+  report.schema.invalidFunctionGrants = ['public.accept_bidwatch_invitation(uuid,uuid)'];
   report.legacy.importedTenderScopeMismatch = 1;
   report.legacy.sourceRunOnlySourceCount = 1;
   const result = assessPreflight(report);
@@ -177,6 +303,9 @@ test('assessment blocks missing schema objects, public grants and unsafe legacy 
   assert.ok(result.blockers.includes('unexpected_anon_or_authenticated_grant:procurement_source_observations'));
   assert.ok(result.blockers.includes('index_missing:required_index'));
   assert.ok(result.blockers.includes('constraint_missing:required_constraint'));
+  assert.ok(result.blockers.includes('function_missing:public.create_bidwatch_organisation(uuid,text,text,text,text,text)'));
+  assert.ok(result.blockers.includes('trigger_missing:organisation_opportunity_events_append_only'));
+  assert.ok(result.blockers.includes('function_grants_invalid:public.accept_bidwatch_invitation(uuid,uuid)'));
   assert.ok(result.blockers.includes('imported_tender_scope_mismatch'));
   assert.ok(result.blockers.includes('source_run_only_sources_require_validation'));
 });

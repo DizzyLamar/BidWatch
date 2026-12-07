@@ -277,6 +277,177 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       });
     }
 
+    await t.test('opportunity reconciliation paginates beyond 2,000 tenant records', async () => {
+      const sourceId = 'pagination-' + suffix;
+      const oldCreatedAt = new Date(Date.now() - 10 * 86400000).toISOString();
+      const recentCreatedAt = new Date(Date.now() - 86400000).toISOString();
+      const baseRecord = {
+        title: 'Pagination fixture notice',
+        organisation: 'Pagination Test Buyer',
+        source: 'Pagination Test Source',
+        sourceUrl: 'https://example.test/notices',
+        matchedTerms: [],
+        state: 'new',
+        firstSeenAt: oldCreatedAt,
+        lastSeenAt: oldCreatedAt,
+        sourceStatus: 'active',
+      };
+      const rows = [
+        {
+          table_name: 'opportunity_updates',
+          record: { ...baseRecord, sourceId, reference: 'PAGINATION-MATCH' },
+          scope_type: 'organisation',
+          organisation_id: orgA,
+          created_at: oldCreatedAt,
+        },
+        {
+          table_name: 'opportunity_updates',
+          record: { ...baseRecord, sourceId, reference: 'PAGINATION-STALE' },
+          scope_type: 'organisation',
+          organisation_id: orgA,
+          created_at: oldCreatedAt,
+        },
+        ...Array.from({ length: 1999 }, (_, index) => ({
+          table_name: 'opportunity_updates',
+          record: {
+            ...baseRecord,
+            sourceId: 'history-' + suffix + '-' + index,
+            reference: 'HISTORY-' + index,
+          },
+          scope_type: 'organisation',
+          organisation_id: orgA,
+          created_at: new Date(new Date(recentCreatedAt).getTime() + index).toISOString(),
+        })),
+      ];
+
+      for (let offset = 0; offset < rows.length; offset += 500) {
+        const { error: insertError } = await admin.from('app_records').insert(rows.slice(offset, offset + 500));
+        assert.ifError(insertError);
+      }
+
+      const discovery = await import('../backend/opportunity-discovery');
+      await runtime.withDatabaseScope({ kind: 'organisation', organisationId: orgA }, () =>
+        discovery.persistOpportunityUpdates([{
+          sourceId,
+          source: 'Pagination Test Source',
+          sourceUrl: 'https://example.test/notices',
+          status: 'ok',
+          accessMethod: 'public-page',
+          notices: [{
+            title: 'Updated pagination fixture notice',
+            organisation: 'Pagination Test Buyer',
+            reference: 'PAGINATION-MATCH',
+            sourceId,
+            source: 'Pagination Test Source',
+            sourceUrl: 'https://example.test/notices',
+            matchedTerms: [],
+          }],
+          fetchedCount: 1,
+          parsedCount: 1,
+          relevantCount: 1,
+          failedCount: 0,
+          snapshotComplete: true,
+          durationMs: 1,
+          checkedAt: new Date().toISOString(),
+          message: 'Pagination integration fixture',
+        }], 'manual', { recordSourceRuns: false }),
+      );
+
+      const { count, error: countError } = await admin.from('app_records')
+        .select('id', { count: 'exact', head: true })
+        .eq('table_name', 'opportunity_updates')
+        .eq('organisation_id', orgA);
+      assert.ifError(countError);
+      assert.equal(count, 2001, 'an existing notice outside the first page must be updated, not duplicated');
+
+      const { data: sourceRows, error: sourceRowsError } = await admin.from('app_records')
+        .select('record')
+        .eq('table_name', 'opportunity_updates')
+        .eq('organisation_id', orgA)
+        .contains('record', { sourceId });
+      assert.ifError(sourceRowsError);
+      assert.equal(sourceRows?.length, 2);
+      const matched = sourceRows!.find(row => row.record.reference === 'PAGINATION-MATCH');
+      const stale = sourceRows!.find(row => row.record.reference === 'PAGINATION-STALE');
+      assert.ok(matched);
+      assert.ok(stale);
+      assert.equal(matched.record.title, 'Updated pagination fixture notice');
+      assert.equal(matched.record.sourceStatus, 'active');
+      assert.equal(stale.record.sourceStatus, 'not-seen', 'an older omitted record must be reconciled from later pages');
+    });
+
+    await t.test('self-service organisation creation rejects an unverified Auth identity', async () => {
+      const unverifiedUser = await createIdentity('unverified-owner');
+      assert.ok(databaseUrl, 'DB_URL is required for local Auth fixture setup.');
+      const localHost = new URL(databaseUrl!).hostname;
+      assert.ok(['127.0.0.1', 'localhost', '::1'].includes(localHost), 'Refusing Auth fixture mutation against a remote database.');
+      execFileSync('psql', [databaseUrl!, '-v', 'ON_ERROR_STOP=1', '-c',
+        `UPDATE auth.users SET email_confirmed_at = NULL WHERE id = '${unverifiedUser}'::uuid;`],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      const response = await apiRequest(unverifiedUser, undefined, '/api/organisations', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Unverified Workspace', country: 'Malawi' }),
+      });
+      assert.equal(response.status, 403, 'an unverified Auth identity must not create an organisation');
+    });
+
+    await t.test('self-service organisation creation provisions the owner, profile and free subscription', async () => {
+      const newOwner = await createIdentity('self-service-owner');
+      const response = await apiRequest(newOwner, undefined, '/api/organisations', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Self Service Integration Workspace',
+          country: 'Malawi',
+          industry: 'Information Technology',
+          size: '2-10',
+          website: 'https://example.test',
+        }),
+      });
+      const body = await response.text();
+      assert.equal(response.status, 201, body);
+      const payload = JSON.parse(body) as { organisation: { id: string }; organisations: Array<{ id: string }> };
+      assert.ok(payload.organisation?.id);
+      assert.ok(payload.organisations.some(item => item.id === payload.organisation.id));
+      const organisationId = payload.organisation.id;
+      organisationIds.push(organisationId);
+
+      const { data: organisation, error: organisationError } = await admin
+        .from('organisations')
+        .select('id,name,country,industry,company_size,website,status,created_by')
+        .eq('id', organisationId).single();
+      assert.ifError(organisationError);
+      assert.equal(organisation.name, 'Self Service Integration Workspace');
+      assert.equal(organisation.country, 'Malawi');
+      assert.equal(organisation.industry, 'Information Technology');
+      assert.equal(organisation.company_size, '2-10');
+      assert.equal(organisation.website, 'https://example.test');
+      assert.equal(organisation.status, 'active');
+      assert.equal(organisation.created_by, newOwner);
+
+      const { data: ownerRole, error: ownerRoleError } = await admin
+        .from('organisation_roles').select('id,key').eq('organisation_id', organisationId).eq('key', 'owner').single();
+      assert.ifError(ownerRoleError);
+      assert.ok(ownerRole);
+      const { data: membership, error: membershipError } = await admin
+        .from('organisation_members').select('id,status,role_id').eq('organisation_id', organisationId).eq('user_id', newOwner).single();
+      assert.ifError(membershipError);
+      assert.equal(membership.status, 'active');
+      assert.equal(membership.role_id, ownerRole.id);
+
+      const { data: subscription, error: subscriptionError } = await admin
+        .from('organisation_subscriptions').select('plan_code,status').eq('organisation_id', organisationId).single();
+      assert.ifError(subscriptionError);
+      assert.deepEqual(subscription, { plan_code: 'free', status: 'active' });
+
+      const { data: profile, error: profileError } = await admin
+        .from('app_records').select('id,record').eq('table_name', 'users')
+        .eq('scope_type', 'global').contains('record', { userId: newOwner }).single();
+      assert.ifError(profileError);
+      assert.equal(profile.record.email, identities.find(identity => identity.id === newOwner)?.email);
+      assert.equal(profile.record.status, 'Active');
+      profileIds.push(profile.id);
+    });
+
     async function expectJson<T>(response: globalThis.Response, expectedStatus: number): Promise<T> {
       const body = await response.text();
       assert.equal(response.status, expectedStatus, body);
@@ -430,6 +601,7 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
         .select('id,permissions').eq('organisation_id', orgA).single();
       assert.ifError(ownerRoleLookupError);
       assert.ok(ownerRole);
+      const ownerRoleId = ownerRole.id;
       const originalPermissions = ownerRole.permissions;
       t.after(async () => {
         const { error } = await admin.from('organisation_roles')
@@ -506,6 +678,77 @@ test('local Supabase Auth and PostgREST enforce real organisation boundaries', a
       assert.ifError(acceptedMembershipError);
       assert.ok(acceptedMembership);
       assert.equal(acceptedMembership.status, 'active');
+
+      const replayResponse = await apiRequest(invitedUserId, undefined, `/api/invitations/${membership.id}/accept`, {
+        method: 'POST',
+      });
+      assert.equal(replayResponse.status, 403, 'an accepted invitation must not be reusable');
+      async function createPendingInvite(label: string) {
+        const email = `bidwatch-${label}-${suffix}@example.test`;
+        const invite = await apiRequest(userA, orgA, '/api/admin/users', {
+          method: 'POST',
+          body: JSON.stringify({ email, name: 'Negative Invitation Test', roleId: ownerRoleId }),
+        });
+        assert.equal(invite.status, 201, await invite.text());
+        const { data: profile, error: profileError } = await admin.from('app_records')
+          .select('id,record').eq('table_name', 'users').contains('record', { email }).single();
+        assert.ifError(profileError);
+        assert.ok(profile?.record?.userId);
+        profileIds.push(profile.id);
+        const userId = String(profile.record.userId);
+        identities.push({ id: userId, email });
+        const { data: pending, error: pendingError } = await admin.from('organisation_members')
+          .select('id').eq('organisation_id', orgA).eq('user_id', userId).eq('status', 'invited').single();
+        assert.ifError(pendingError);
+        membershipIds.push(pending.id);
+        const password = `Bw!Integration-${randomUUID()}-9x`;
+        const { error: confirmError } = await admin.auth.admin.updateUserById(userId, {
+          email_confirm: true,
+          password,
+        });
+        assert.ifError(confirmError);
+        const { data: signedIn, error: signInError } = await anon.auth.signInWithPassword({ email, password });
+        assert.ifError(signInError);
+        assert.ok(signedIn.session?.access_token);
+        tokens.set(userId, signedIn.session.access_token);
+        return { email, userId, membershipId: pending.id, profileId: profile.id };
+      }
+
+      const expiredInvite = await createPendingInvite('expired');
+      const { error: expireError } = await admin.from('organisation_members')
+        .update({ created_at: new Date(Date.now() - 8 * 86400000).toISOString() })
+        .eq('id', expiredInvite.membershipId);
+      assert.ifError(expireError);
+      const expiredResponse = await apiRequest(expiredInvite.userId, undefined,
+        `/api/invitations/${expiredInvite.membershipId}/accept`, { method: 'POST' });
+      assert.equal(expiredResponse.status, 410, 'an invitation older than seven days must be rejected');
+
+      const mismatchedInvite = await createPendingInvite('mismatched');
+      const { data: mismatchedProfile, error: mismatchedProfileError } = await admin.from('app_records')
+        .select('record').eq('id', mismatchedInvite.profileId).single();
+      assert.ifError(mismatchedProfileError);
+      const { error: mismatchUpdateError } = await admin.from('app_records')
+        .update({ record: { ...mismatchedProfile.record, email: `different-${suffix}@example.test` } })
+        .eq('id', mismatchedInvite.profileId);
+      assert.ifError(mismatchUpdateError);
+      const mismatchedResponse = await apiRequest(mismatchedInvite.userId, undefined,
+        `/api/invitations/${mismatchedInvite.membershipId}/accept`, { method: 'POST' });
+      assert.equal(mismatchedResponse.status, 403, 'a verified email that differs from the invited profile must be rejected');
+      const inactiveInvite = await createPendingInvite('inactive-organisation');
+      const { error: suspendError } = await admin.from('organisations')
+        .update({ status: 'suspended' }).eq('id', orgA);
+      assert.ifError(suspendError);
+      try {
+        const inactiveResponse = await apiRequest(inactiveInvite.userId, undefined,
+          `/api/invitations/${inactiveInvite.membershipId}/accept`, { method: 'POST' });
+        assert.equal(inactiveResponse.status, 403, 'an invitation to a suspended organisation must be rejected');
+      } finally {
+        const { error: restoreError } = await admin.from('organisations')
+          .update({ status: 'active' }).eq('id', orgA);
+        assert.ifError(restoreError);
+      }
+
+
 
       const memberListResponse = await apiRequest(userA, orgA, '/api/admin/users');
       assert.equal(memberListResponse.status, 200);

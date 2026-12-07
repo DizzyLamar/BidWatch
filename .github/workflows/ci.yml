@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main, feature/self-service-onboarding-auth]
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
   push:
     branches: [main, 'phase-2c/**']
 
@@ -105,12 +106,68 @@ jobs:
         if: always()
         run: npx supabase stop
 
+  schema-preflight:
+    name: Read-only production schema preflight
+    needs: [verify, tenant-integration]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'push' &&
+          startsWith(github.event.head_commit.message, 'APPROVED DEPLOY: ')
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check Phase 2 production schema readiness
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js for production preflight
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install preflight dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+          npm ci
+
+      - name: Run read-only production schema gate
+        env:
+          PHASE2_PREFLIGHT_CONFIRM: READ_ONLY_PRODUCTION_PREFLIGHT
+          PHASE2_PREFLIGHT_PROJECT_REF: morqfszgazeotndgbvfl
+          PHASE2_PREFLIGHT_ORGANISATION_ID: ${{ secrets.PHASE2_PREFLIGHT_ORGANISATION_ID }}
+          PHASE2_PREFLIGHT_RELEASE_SHA: ${{ github.sha }}
+          PHASE2_PREFLIGHT_DATABASE_URL: ${{ secrets.PHASE2_PREFLIGHT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          report="$(npm run --silent phase2:production-preflight)"
+          printf '%s\n' "$report"
+          printf '%s' "$report" | node --input-type=module -e '
+            let input = "";
+            for await (const chunk of process.stdin) input += chunk;
+            const report = JSON.parse(input);
+            if (report.target.releaseSha !== process.env.GITHUB_SHA) {
+              throw new Error("Preflight report SHA does not match this deployment commit.");
+            }
+            if (report.assessment.schemaReady !== true) {
+              console.error("Deployment blocked: Phase 2 production schema is not ready.");
+              console.error(JSON.stringify(report.assessment.blockers, null, 2));
+              process.exit(1);
+            }
+            console.log("Phase 2 production schema readiness confirmed for " + report.target.releaseSha);
+          '
+
+
   deploy:
     name: Deploy to Render
-    needs: [verify, tenant-integration]
+    needs: [verify, tenant-integration, schema-preflight]
     if: "github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'APPROVED DEPLOY: ')"
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 15
     steps:
       - name: Trigger Render deploy
         env:

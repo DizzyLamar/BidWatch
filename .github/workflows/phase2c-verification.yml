@@ -40,8 +40,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Select isolated local Supabase database port
+        run: |
+          echo "SUPABASE_DB_PORT=$((55000 + GITHUB_RUN_ID % 10000))" >> "$GITHUB_ENV"
       - name: Start isolated local Supabase
-        run: npx supabase start --exclude realtime,imgproxy,studio,edge-runtime,analytics,vector,supavisor
+        run: npx supabase start --exclude realtime,imgproxy,studio,edge-runtime,vector,supavisor
       - name: Run local integration tests
         shell: bash
         run: |

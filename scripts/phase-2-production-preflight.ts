@@ -6,6 +6,9 @@ const REQUIRED_MIGRATIONS = [
   '20261119070000',
   '20261119071000',
   '20261129033000',
+  '20261129100000',
+  '20261129103000',
+  '20261130131407',
 ] as const;
 const REQUIRED_TABLES = [
   'procurement_sources',
@@ -19,7 +22,28 @@ const REQUIRED_TABLES = [
   'legacy_opportunity_backfill_runs',
   'legacy_opportunity_backfill_records',
   'organisation_opportunity_events',
+  'organisation_subscriptions',
+  'procurement_source_jobs',
+  'procurement_source_scan_leases',
 ] as const;
+const REQUIRED_FUNCTIONS = [
+  'public.manage_organisation_opportunity(text,uuid,uuid,uuid,uuid,text,uuid,jsonb,text)',
+  'public.create_bidwatch_organisation(uuid,text,text,text,text,text)',
+  'public.accept_bidwatch_invitation(uuid,uuid)',
+  'public.acquire_procurement_source_scan_lease(text,integer)',
+  'public.release_procurement_source_scan_lease(text,uuid)',
+  'public.enqueue_procurement_source_jobs(text,jsonb)',
+  'public.claim_procurement_source_jobs(text,integer,integer)',
+  'public.complete_procurement_source_job(uuid,uuid,jsonb)',
+  'public.fail_procurement_source_job(uuid,uuid,text)',
+  'public.reject_organisation_opportunity_event_mutation()',
+] as const;
+const REQUIRED_TRIGGERS = [
+  'organisation_opportunity_events_append_only',
+] as const;
+const REQUIRED_SERVICE_ROLE_FUNCTIONS = REQUIRED_FUNCTIONS.filter(
+  signature => signature !== 'public.reject_organisation_opportunity_event_mutation()',
+);
 const REQUIRED_INDEXES = [
   'canonical_opportunity_sources_active_observation_uidx',
   'canonical_opportunity_events_canonical_created_idx',
@@ -36,15 +60,82 @@ const REQUIRED_INDEXES = [
   'legacy_opportunity_backfill_one_active_run_per_org_uidx',
   'legacy_opportunity_backfill_records_run_status_idx',
   'organisation_opportunity_events_tenant_parent_created_idx',
+  'procurement_source_jobs_pending_idx',
+  'procurement_source_jobs_expired_lease_idx',
 ] as const;
 const REQUIRED_CONSTRAINTS = [
+  'procurement_sources_key_nonempty',
+  'procurement_sources_name_nonempty',
+  'procurement_sources_adapter_nonempty',
+  'procurement_sources_status_check',
+  'procurement_source_runs_scan_type_check',
+  'procurement_source_runs_status_check',
+  'procurement_source_runs_counts_nonnegative',
+  'procurement_source_runs_metadata_object',
+  'procurement_source_runs_completion_check',
+  'procurement_observations_source_key_unique',
+  'procurement_observations_source_key_nonempty',
+  'procurement_observations_url_nonempty',
+  'procurement_observations_title_nonempty',
+  'procurement_observations_hash_nonempty',
+  'procurement_observations_document_links_array',
+  'procurement_observations_raw_payload_object',
+  'procurement_observations_status_check',
+  'procurement_observations_seen_order_check',
+  'procurement_observation_versions_number_check',
+  'procurement_observation_versions_snapshot_object',
+  'procurement_observation_versions_hash_nonempty',
+  'procurement_observation_versions_number_unique',
+  'procurement_observation_versions_hash_unique',
+  'canonical_opportunities_key_nonempty',
+  'canonical_opportunities_title_nonempty',
+  'canonical_opportunities_status_check',
   'canonical_opportunity_sources_method_check',
+  'canonical_opportunity_sources_confidence_check',
+  'canonical_opportunity_sources_review_check',
+  'canonical_opportunity_sources_reviewed_at_check',
+  'canonical_opportunity_events_type_check',
+  'canonical_opportunity_events_related_check',
+  'canonical_opportunity_events_observation_check',
+  'canonical_opportunity_events_details_object',
+  'canonical_opportunity_events_reason_nonempty',
+  'organisation_opportunities_org_canonical_unique',
+  'organisation_opportunities_owner_membership_fk',
+  'organisation_opportunities_state_check',
+  'organisation_opportunities_fit_check',
+  'organisation_opportunities_score_check',
+  'organisation_opportunities_categories_array',
+  'organisation_opportunities_terms_array',
+  'organisation_opportunities_dismissed_check',
   'legacy_opportunity_backfill_runs_status_check',
+  'legacy_opportunity_backfill_runs_summary_object',
+  'legacy_opportunity_backfill_runs_completion_check',
+  'legacy_opportunity_backfill_records_pk',
   'legacy_opportunity_backfill_records_collection_check',
   'legacy_opportunity_backfill_records_status_check',
+  'legacy_opportunity_backfill_records_targets_object',
+  'legacy_opportunity_backfill_records_findings_array',
   'organisation_opportunities_org_id_unique',
-  'organisation_opportunity_events_parent_fk',
   'organisation_opportunity_events_type_check',
+  'organisation_opportunity_events_from_state_check',
+  'organisation_opportunity_events_to_state_check',
+  'organisation_opportunity_events_details_object',
+  'organisation_opportunity_events_reason_length',
+  'organisation_opportunity_events_parent_fk',
+  'organisation_subscriptions_pkey',
+  'organisation_subscriptions_organisation_id_key',
+  'organisation_subscriptions_plan_nonempty',
+  'organisation_subscriptions_status_check',
+  'procurement_source_jobs_external_id_nonempty',
+  'procurement_source_jobs_hash_nonempty',
+  'procurement_source_jobs_index_object',
+  'procurement_source_jobs_detail_object',
+  'procurement_source_jobs_status_check',
+  'procurement_source_jobs_attempts_check',
+  'procurement_source_jobs_lease_check',
+  'procurement_source_jobs_source_external_unique',
+  'procurement_source_jobs_pkey',
+  'procurement_source_scan_leases_pkey',
 ] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA = /^[0-9a-f]{40}$/i;
@@ -119,8 +210,22 @@ SELECT jsonb_build_object(
         'rlsEnabled', coalesce(c.relrowsecurity, false),
         'anonColumnAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_any_column_privilege('anon', c.oid, 'SELECT') OR has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE')) END,
         'authenticatedColumnAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_any_column_privilege('authenticated', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE')) END,
-        'anonAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT') OR has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE') OR has_any_column_privilege('anon', c.oid, 'SELECT') OR has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE')) END,
-        'authenticatedAccess', CASE WHEN c.oid IS NULL THEN false ELSE (has_table_privilege('authenticated', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'INSERT') OR has_table_privilege('authenticated', c.oid, 'UPDATE') OR has_table_privilege('authenticated', c.oid, 'DELETE') OR has_any_column_privilege('authenticated', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE')) END,
+        'anonAccess', CASE WHEN c.oid IS NULL THEN false ELSE (
+          has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT') OR
+          has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE') OR
+          has_table_privilege('anon', c.oid, 'TRUNCATE') OR has_table_privilege('anon', c.oid, 'REFERENCES') OR
+          has_table_privilege('anon', c.oid, 'TRIGGER') OR has_any_column_privilege('anon', c.oid, 'SELECT') OR
+          has_any_column_privilege('anon', c.oid, 'INSERT') OR has_any_column_privilege('anon', c.oid, 'UPDATE') OR
+          has_any_column_privilege('anon', c.oid, 'REFERENCES')
+        ) END,
+        'authenticatedAccess', CASE WHEN c.oid IS NULL THEN false ELSE (
+          has_table_privilege('authenticated', c.oid, 'SELECT') OR has_table_privilege('authenticated', c.oid, 'INSERT') OR
+          has_table_privilege('authenticated', c.oid, 'UPDATE') OR has_table_privilege('authenticated', c.oid, 'DELETE') OR
+          has_table_privilege('authenticated', c.oid, 'TRUNCATE') OR has_table_privilege('authenticated', c.oid, 'REFERENCES') OR
+          has_table_privilege('authenticated', c.oid, 'TRIGGER') OR has_any_column_privilege('authenticated', c.oid, 'SELECT') OR
+          has_any_column_privilege('authenticated', c.oid, 'INSERT') OR has_any_column_privilege('authenticated', c.oid, 'UPDATE') OR
+          has_any_column_privilege('authenticated', c.oid, 'REFERENCES')
+        ) END,
         'serviceRoleSelect', CASE WHEN c.oid IS NULL THEN false ELSE has_table_privilege('service_role', c.oid, 'SELECT') END
       ) ORDER BY expected.table_name), '[]'::jsonb)
       FROM unnest(ARRAY[${REQUIRED_TABLES.map(v => "'" + v + "'").join(',')}]) AS expected(table_name)
@@ -129,7 +234,16 @@ SELECT jsonb_build_object(
     'missingIndexes', (
       SELECT coalesce(jsonb_agg(expected.index_name ORDER BY expected.index_name), '[]'::jsonb)
       FROM unnest(ARRAY[${REQUIRED_INDEXES.map(v => "'" + v + "'").join(',')}]) AS expected(index_name)
-      WHERE NOT EXISTS (SELECT 1 FROM pg_indexes i WHERE i.schemaname = 'public' AND i.indexname = expected.index_name)
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM pg_index pi
+        JOIN pg_class idx ON idx.oid = pi.indexrelid
+        JOIN pg_namespace n ON n.oid = idx.relnamespace
+        WHERE n.nspname = 'public'
+          AND idx.relname = expected.index_name
+          AND pi.indisvalid
+          AND pi.indisready
+      )
     ),
     'missingConstraints', (
       SELECT coalesce(jsonb_agg(expected.constraint_name ORDER BY expected.constraint_name), '[]'::jsonb)
@@ -137,7 +251,41 @@ SELECT jsonb_build_object(
       WHERE NOT EXISTS (
         SELECT 1 FROM pg_constraint pc
         JOIN pg_namespace pn ON pn.oid = pc.connamespace
-        WHERE pn.nspname = 'public' AND pc.conname = expected.constraint_name
+        WHERE pn.nspname = 'public'
+          AND pc.conname = expected.constraint_name
+          AND pc.convalidated
+      )
+    ),
+    'missingFunctions', (
+      SELECT coalesce(jsonb_agg(expected.function_signature ORDER BY expected.function_signature), '[]'::jsonb)
+      FROM unnest(ARRAY[${REQUIRED_FUNCTIONS.map(v => "'" + v + "'").join(',')}]) AS expected(function_signature)
+      WHERE to_regprocedure(expected.function_signature) IS NULL
+    ),
+    'invalidFunctionGrants', (
+      SELECT coalesce(jsonb_agg(expected.function_signature ORDER BY expected.function_signature), '[]'::jsonb)
+      FROM unnest(ARRAY[${REQUIRED_FUNCTIONS.map(v => "'" + v + "'").join(',')}]) AS expected(function_signature)
+      WHERE to_regprocedure(expected.function_signature) IS NOT NULL
+        AND (
+          has_function_privilege('anon', to_regprocedure(expected.function_signature), 'EXECUTE')
+          OR has_function_privilege('authenticated', to_regprocedure(expected.function_signature), 'EXECUTE')
+          OR (
+            expected.function_signature = ANY (ARRAY[${REQUIRED_SERVICE_ROLE_FUNCTIONS.map(v => "'" + v + "'").join(',')}])
+            AND NOT has_function_privilege('service_role', to_regprocedure(expected.function_signature), 'EXECUTE')
+          )
+        )
+    ),
+    'missingTriggers', (
+      SELECT coalesce(jsonb_agg(expected.trigger_name ORDER BY expected.trigger_name), '[]'::jsonb)
+      FROM unnest(ARRAY[${REQUIRED_TRIGGERS.map(v => "'" + v + "'").join(',')}]) AS expected(trigger_name)
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'organisation_opportunity_events'
+          AND t.tgname = expected.trigger_name
+          AND NOT t.tgisinternal
       )
     )
   ),
@@ -293,6 +441,9 @@ export function assessPreflight(report: any) {
   const missingServiceRoleSelect: string[] = tables.filter((table: any) => table.exists && !table.serviceRoleSelect).map((table: any) => table.name);
   const missingIndexes: string[] = Array.isArray(report.schema?.missingIndexes) ? report.schema.missingIndexes : [...REQUIRED_INDEXES];
   const missingConstraints: string[] = Array.isArray(report.schema?.missingConstraints) ? report.schema.missingConstraints : [...REQUIRED_CONSTRAINTS];
+  const missingFunctions: string[] = Array.isArray(report.schema?.missingFunctions) ? report.schema.missingFunctions : [...REQUIRED_FUNCTIONS];
+  const missingTriggers: string[] = Array.isArray(report.schema?.missingTriggers) ? report.schema.missingTriggers : [...REQUIRED_TRIGGERS];
+  const invalidFunctionGrants: string[] = Array.isArray(report.schema?.invalidFunctionGrants) ? report.schema.invalidFunctionGrants : [...REQUIRED_FUNCTIONS];
   const legacy = report.legacy || {};
   const organisationReady = report.organisation?.legacyWorkspaceMatch === true && report.organisation?.active === true;
   const dataBlockers: string[] = [
@@ -311,7 +462,7 @@ export function assessPreflight(report: any) {
   ];
   const schemaReady = missingMigrations.length === 0 && missingTables.length === 0 &&
     rlsDisabledTables.length === 0 && publicGrants.length === 0 &&
-    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0;
+    missingServiceRoleSelect.length === 0 && missingIndexes.length === 0 && missingConstraints.length === 0 && missingFunctions.length === 0 && missingTriggers.length === 0 && invalidFunctionGrants.length === 0;
   const dataChecksClear = dataBlockers.length === 0;
   return {
     schemaReady,
@@ -327,6 +478,9 @@ export function assessPreflight(report: any) {
       ...missingServiceRoleSelect.map(value => 'service_role_select_missing:' + value),
       ...missingIndexes.map(value => 'index_missing:' + value),
       ...missingConstraints.map(value => 'constraint_missing:' + value),
+      ...missingFunctions.map(value => 'function_missing:' + value),
+      ...missingTriggers.map(value => 'trigger_missing:' + value),
+      ...invalidFunctionGrants.map(value => 'function_grants_invalid:' + value),
       ...dataBlockers,
       'full_legacy_dry_run_required_before_backfill',
       'restore_rehearsal_not_verified',
@@ -400,6 +554,9 @@ async function main() {
       tableChecks: raw.schema.tables,
       missingIndexes: raw.schema.missingIndexes,
       missingConstraints: raw.schema.missingConstraints,
+      missingFunctions: raw.schema.missingFunctions,
+      missingTriggers: raw.schema.missingTriggers,
+      invalidFunctionGrants: raw.schema.invalidFunctionGrants,
     },
     legacy: raw.legacy,
     backfill: {
