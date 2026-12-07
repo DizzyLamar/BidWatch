@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { readPagedLegacyInventory } from './legacy-opportunity-inventory';
 import { db, router, json, error, requireAuth, supabaseAdmin, withDatabaseScope, getDatabaseScope, type RouterContext } from './runtime';
-import { requireOrganisation } from './tenancy';
+import { requireOrganisation, requirePlatformAdmin } from './tenancy';
 import { storageService } from './storage';
 import { discoverPlatformOpportunities, filterOpportunitySourceResultsForIndustry, processManepsDetailQueue, listOpportunityUpdates, persistOpportunityUpdates, OPPORTUNITY_SOURCES as DISCOVERY_SOURCES, type OpportunityUpdate } from './opportunity-discovery';
 import { verifyOpportunity } from './opportunity-verification';
@@ -1156,6 +1156,61 @@ export const handler = router({
   'POST /api/admin/categories': [requireAuth(), requireOrganisation(),requirePermission('categories.manage'), async ctx => { const name = text((ctx.body as Record<string, unknown>).name, 'category'); if (!name) return error('Category name is required.', 400); const cats = await listAll<{ name: string; active: boolean }>('categories'); if (cats.some(x => x.name.toLowerCase() === name.toLowerCase())) return error('That category already exists.', 409); const [id] = await db.add('categories', [{ name, active: true, createdAt: now() }]); return json({ category: await getById('categories', id || '') }, 201); }],
   'PUT /api/admin/categories/:id': [requireAuth(), requireOrganisation(),requirePermission('categories.manage'), async ctx => { const old = await getById<{ name: string; active: boolean }>('categories', ctx.params.id); if (!old) return error('Category not found.', 404); const b = ctx.body as Record<string, unknown>; const next = { ...old, name: text(b.name, 'category', old.name), active: b.active === undefined ? old.active : Boolean(b.active) }; await db.update('categories', [{ id: old.id, record: next }]); return json({ category: next }); }],
   'GET /api/admin/audit': [requireAuth(), requireOrganisation(),requirePermission('audit.view'), async () => json({ events: (await listAll<Record<string, string>>('security_activity')).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 200) })],
+  'GET /api/admin/maneps-queue': [requireAuth(), requireOrganisation(), requirePlatformAdmin(), async () => {
+    if (!supabaseAdmin) return error('BidWatch server is missing its Supabase configuration.', 503);
+    const sourceResult = await supabaseAdmin.from('procurement_sources')
+      .select('id').eq('source_key', 'maneps').maybeSingle();
+    if (sourceResult.error) return error('Could not resolve MANePS source registry.', 503);
+    if (!sourceResult.data?.id) return json({ available: false, reason: 'MANePS source registry is not installed.' });
+
+    const sourceId = sourceResult.data.id;
+    const checkedAt = now();
+    const [pending, processing, completed, dead, expired, oldest, recent, scanLease] = await Promise.all([
+      supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'pending'),
+      supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'processing'),
+      supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'completed'),
+      supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'dead'),
+      supabaseAdmin.from('procurement_source_jobs').select('id', { count: 'exact', head: true }).eq('source_id', sourceId).eq('status', 'processing').lt('locked_until', checkedAt),
+      supabaseAdmin.from('procurement_source_jobs').select('created_at').eq('source_id', sourceId).eq('status', 'pending').order('created_at', { ascending: true }).limit(1).maybeSingle(),
+      supabaseAdmin.from('procurement_source_jobs').select('external_id,status,attempts,last_error,updated_at,created_at').eq('source_id', sourceId).order('updated_at', { ascending: false }).limit(10),
+      supabaseAdmin.from('procurement_source_scan_leases').select('locked_until,updated_at').eq('source_id', sourceId).maybeSingle(),
+    ]);
+    const results = [pending, processing, completed, dead, expired, oldest, recent, scanLease];
+    const failed = results.find(result => result.error);
+    if (failed?.error) {
+      const missingQueue = failed.error.code === '42P01' || failed.error.code === 'PGRST205';
+      if (missingQueue) return json({ available: false, reason: 'The MANePS queue migration has not been installed.' });
+      console.error('MANePS queue health query failed:', failed.error.message);
+      return error('Could not load MANePS queue health.', 503);
+    }
+    const jobs = recent.data || [];
+    return json({
+      available: true,
+      checkedAt,
+      counts: {
+        pending: pending.count || 0,
+        processing: processing.count || 0,
+        completed: completed.count || 0,
+        dead: dead.count || 0,
+        expiredLeases: expired.count || 0,
+      },
+      oldestPendingAt: oldest.data?.created_at || null,
+      lastWorkerActivityAt: jobs[0]?.updated_at || null,
+      scanLease: scanLease.data ? {
+        lockedUntil: scanLease.data.locked_until,
+        updatedAt: scanLease.data.updated_at,
+        active: new Date(scanLease.data.locked_until).getTime() > Date.now(),
+      } : null,
+      recentJobs: jobs.map(job => ({
+        externalId: job.external_id,
+        status: job.status,
+        attempts: job.attempts,
+        lastError: job.last_error,
+        updatedAt: job.updated_at,
+        createdAt: job.created_at,
+      })),
+    });
+  }],
   'GET /api/admin/storage': [requireAuth(), requireOrganisation(), async ctx => {
     if (!ctx.organisation?.isPlatformAdmin && !ctx.organisation?.permissions.includes('settings.manage')) return error('You do not have permission to view storage administration.', 403);
     return json(await storageStats(ctx));

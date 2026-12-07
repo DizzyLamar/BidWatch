@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Database, HardDrive, KeyRound, Plus, ShieldCheck, UserPlus, Users, X } from 'lucide-react';
+import { Activity, Database, HardDrive, KeyRound, Plus, RefreshCw, ShieldCheck, UserPlus, Users, X } from 'lucide-react';
 import { api } from './platform';
 
 type PermissionMeta = { key: string; label: string; group: string; description: string };
 type Role = { id: string; name: string; description: string; permissions: string[]; system: boolean };
 type User = { id: string; membershipId?: string; userId?: string; email: string; name: string; roleId: string; active: boolean; status: string; membershipStatus?: string; lastSeenAt?: string };
 type StorageStats = { trackedBytes: number; attachmentCount: number; storedFileCount: number; untrackedFileCount: number; largestFile?: { name: string; size: number }; quota: string };
-type Tab = 'users' | 'roles' | 'categories' | 'storage';
+type Tab = 'users' | 'roles' | 'categories' | 'storage' | 'operations';
 
 type Props = { users: User[]; roles: Role[]; permissions: PermissionMeta[]; profile: { email: string; role: string; permissions: string[]; isPlatformAdmin?: boolean }; categories: Array<{ id: string; name: string; active: boolean }>; initialTab?: Tab; onTabChange?: (tab: Tab) => void; onRefresh: () => Promise<void>; setNotice: (message: string) => void; };
 export default function AdminPanel({ users, roles, permissions, profile, categories, initialTab = 'users', onTabChange, onRefresh, setNotice }: Props) {
@@ -21,6 +21,7 @@ export default function AdminPanel({ users, roles, permissions, profile, categor
     ...(canViewRoles ? ['roles' as const] : []),
     ...(canCategories ? ['categories' as const] : []),
     ...(canStorage ? ['storage' as const] : []),
+    ...(profile.isPlatformAdmin ? ['operations' as const] : []),
   ];
   const fallbackTab = visibleTabs[0] || 'users';
   const [tab, setTab] = useState<Tab>(visibleTabs.includes(initialTab) ? initialTab : fallbackTab);
@@ -28,7 +29,7 @@ export default function AdminPanel({ users, roles, permissions, profile, categor
     [initialTab, fallbackTab, visibleTabs.join('|')]);
   function changeTab(next: Tab) { setTab(next); onTabChange?.(next); }
   const counts = { activeUsers: users.filter(u => u.active).length, suspended: users.filter(u => u.status === 'Suspended').length, roles: roles.length, activeCategories: categories.filter(c => c.active).length };
-  return <div className="admin-console"><div className="admin-head"><div><span className="eyebrow">ACCESS CONTROL</span><h1>Administration</h1><p>Manage workspace membership, reusable access roles, configuration and storage.</p></div>{profile.isPlatformAdmin && <div className="admin-protected"><ShieldCheck size={16}/><div><b>Platform administrator</b><small>{profile.email}</small></div></div>}</div><div className="admin-overview"><Metric label="Active users" value={counts.activeUsers} detail={counts.suspended ? `${counts.suspended} suspended` : 'No suspended users'} /><Metric label="Roles" value={counts.roles} detail="Reusable access profiles" /><Metric label="Categories" value={counts.activeCategories} detail="Active bid categories" /><Metric label="Access model" value="RBAC" detail="Role-based access control" /></div><div className="admin-tabs">{canViewUsers && <TabButton active={tab === 'users'} onClick={() => changeTab('users')} icon={<Users size={16}/>} label="Users"/>}{canViewRoles && <TabButton active={tab === 'roles'} onClick={() => changeTab('roles')} icon={<KeyRound size={16}/>} label="Roles & permissions"/>}{canCategories && <TabButton active={tab === 'categories'} onClick={() => changeTab('categories')} label="Categories"/>}{canStorage && <TabButton active={tab === 'storage'} onClick={() => changeTab('storage')} icon={<HardDrive size={16}/>} label="Storage"/>}</div>{tab === 'users' && canViewUsers && <UsersTab users={users} roles={roles} canManage={canUsers} onRefresh={onRefresh} setNotice={setNotice}/>} {tab === 'roles' && canViewRoles && <RolesTab roles={roles} permissions={permissions} canManage={canRoles} onRefresh={onRefresh} setNotice={setNotice}/>} {tab === 'categories' && canCategories && <CategoriesTab categories={categories} canManage={canCategories} onRefresh={onRefresh} setNotice={setNotice}/>} {tab === 'storage' && canStorage && <StorageTab setNotice={setNotice} canCleanup={Boolean(profile.isPlatformAdmin)}/>}</div>;
+  return <div className="admin-console"><div className="admin-head"><div><span className="eyebrow">ACCESS CONTROL</span><h1>Administration</h1><p>Manage workspace membership, reusable access roles, configuration and storage.</p></div>{profile.isPlatformAdmin && <div className="admin-protected"><ShieldCheck size={16}/><div><b>Platform administrator</b><small>{profile.email}</small></div></div>}</div><div className="admin-overview"><Metric label="Active users" value={counts.activeUsers} detail={counts.suspended ? `${counts.suspended} suspended` : 'No suspended users'} /><Metric label="Roles" value={counts.roles} detail="Reusable access profiles" /><Metric label="Categories" value={counts.activeCategories} detail="Active bid categories" /><Metric label="Access model" value="RBAC" detail="Role-based access control" /></div><div className="admin-tabs">{canViewUsers && <TabButton active={tab === 'users'} onClick={() => changeTab('users')} icon={<Users size={16}/>} label="Users"/>}{canViewRoles && <TabButton active={tab === 'roles'} onClick={() => changeTab('roles')} icon={<KeyRound size={16}/>} label="Roles & permissions"/>}{canCategories && <TabButton active={tab === 'categories'} onClick={() => changeTab('categories')} label="Categories"/>}{canStorage && <TabButton active={tab === 'storage'} onClick={() => changeTab('storage')} icon={<HardDrive size={16}/>} label="Storage"/>}{profile.isPlatformAdmin && <TabButton active={tab === 'operations'} onClick={() => changeTab('operations')} icon={<Activity size={16}/>} label="Queue health"/>}</div>{tab === 'users' && canViewUsers && <UsersTab users={users} roles={roles} canManage={canUsers} onRefresh={onRefresh} setNotice={setNotice}/>} {tab === 'roles' && canViewRoles && <RolesTab roles={roles} permissions={permissions} canManage={canRoles} onRefresh={onRefresh} setNotice={setNotice}/>} {tab === 'categories' && canCategories && <CategoriesTab categories={categories} canManage={canCategories} onRefresh={onRefresh} setNotice={setNotice}/>} {tab === 'storage' && canStorage && <StorageTab setNotice={setNotice} canCleanup={Boolean(profile.isPlatformAdmin)}/>} {tab === 'operations' && profile.isPlatformAdmin && <QueueOperationsTab setNotice={setNotice}/>}</div>;
 }
 function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon?: React.ReactNode; label: string }) { return <button className={active ? 'admin-tab active' : 'admin-tab'} onClick={onClick}>{icon}{label}</button>; }
 function Metric({ label, value, detail }: { label: string; value: string | number; detail: string }) { return <div className="admin-metric"><span>{label}</span><b>{value}</b><small>{detail}</small></div>; }
@@ -60,6 +61,56 @@ function RolesTab({ roles, permissions, canManage, onRefresh, setNotice }: { rol
   return <section className="admin-card"><div className="admin-card-head"><div><h2>Roles & permissions</h2><p>Define the job-level access profile once, then assign it to users.</p></div>{canManage && <button className="primary" onClick={newRole}><Plus size={16}/> Create role</button>}</div><div className="role-grid">{roles.map(role => <button key={role.id} className="role-card" onClick={() => editRole(role)}><div className="role-card-top"><div className="role-icon"><KeyRound size={16}/></div>{role.system && <span className="protected-label">System</span>}</div><h3>{role.name}</h3><p>{role.description}</p><div className="role-card-foot"><span>{role.permissions.length} permissions</span><span>Open role</span></div></button>)}</div>{selected && <Modal wide title={creating ? 'Create role' : 'Role definition'} subtitle="Permissions are allocated at role creation and can be changed later." onClose={() => setSelected(null)}><div className="role-editor"><Field label="Role name"><input disabled={selected.system || !canManage} value={selected.name} onChange={e => setSelected({...selected, name: e.target.value})}/></Field><Field label="Description"><textarea disabled={selected.system || !canManage} rows={3} value={selected.description} onChange={e => setSelected({...selected, description: e.target.value})}/></Field><div className="permission-header"><div><b>Permissions</b><small>Select the capabilities this role receives.</small></div>{selected.system && <span className="protected-label">Protected system role</span>}</div><div className="permission-grid">{groups.map(group => <div className="permission-group" key={group}><h3>{group}</h3>{permissions.filter(p => p.group === group).map(p => <label className="permission-row" key={p.key}><input type="checkbox" disabled={selected.system || !canManage} checked={selected.permissions.includes(p.key)} onChange={() => togglePermission(p.key)}/><span><b>{p.label}</b><small>{p.description}</small></span></label>)}</div>)}</div><div className="modal-actions"><button className="secondary" onClick={() => setSelected(null)}>Cancel</button>{canManage && !selected.system && <button className="primary" onClick={save}>{creating ? 'Create role' : 'Save changes'}</button>}{canManage && !selected.system && !creating && <button className="danger-btn" onClick={remove}>Delete role</button>}</div></div></Modal>}{confirmDelete && selected && <ConfirmAdminDialog title="Delete role?" description={`The role “${selected.name}” will be permanently removed. Users must be reassigned before deletion is allowed.`} impact="No user or bid record is removed by this operation." actionLabel="Delete role" onCancel={() => setConfirmDelete(false)} onConfirm={confirmRemove}/>}</section>;
 }
 function CategoriesTab({ categories, canManage, onRefresh, setNotice }: { categories: Array<{id:string;name:string;active:boolean}>; canManage:boolean; onRefresh:()=>Promise<void>; setNotice:(s:string)=>void }) { const [name, setName] = useState(''); async function add() { if (!name.trim()) return; try { await api.post('/api/admin/categories', {name}); setName(''); await onRefresh(); setNotice('Category added.'); } catch (e:any) { setNotice(e?.message || 'Could not add category.'); } } async function toggle(c: {id:string;active:boolean}) { try { await api.put(`/api/admin/categories/${c.id}`, {active: !c.active}); await onRefresh(); } catch (e:any) { setNotice(e?.message || 'Could not update category.'); } } return <section className="admin-card"><div className="admin-card-head"><div><h2>Bid categories</h2><p>Retire categories without destroying their historical meaning.</p></div></div><div className="inline-add"><input value={name} onChange={e => setName(e.target.value)} placeholder="New category name"/><button className="primary" disabled={!canManage} onClick={add}><Plus size={15}/> Add category</button></div><div className="category-list">{categories.map(c => <div className="category-row" key={c.id}><div><b>{c.name}</b><small>{c.active ? 'Available for new bids' : 'Retired from new bids'}</small></div><button className="mini-btn" disabled={!canManage} onClick={() => toggle(c)}>{c.active ? 'Retire' : 'Restore'}</button></div>)}</div></section>; }
+
+type ManepsQueueHealth = {
+  available: boolean;
+  reason?: string;
+  checkedAt?: string;
+  counts?: { pending: number; processing: number; completed: number; dead: number; expiredLeases: number };
+  oldestPendingAt?: string | null;
+  lastWorkerActivityAt?: string | null;
+  scanLease?: { lockedUntil: string; updatedAt: string; active: boolean } | null;
+  recentJobs?: Array<{ externalId: string; status: string; attempts: number; lastError?: string | null; updatedAt: string; createdAt: string }>;
+};
+function queueTime(value?: string | null) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+function QueueOperationsTab({ setNotice }: { setNotice: (message: string) => void }) {
+  const [health, setHealth] = useState<ManepsQueueHealth | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  async function load(manual = false) {
+    if (manual) setRefreshing(true); else setLoading(true);
+    try {
+      const response = await api.get('/api/admin/maneps-queue');
+      setHealth(response.data as ManepsQueueHealth);
+    } catch (error: any) {
+      setHealth(null);
+      setNotice(error?.message || 'Could not load MANePS queue health.');
+    } finally { setLoading(false); setRefreshing(false); }
+  }
+  useEffect(() => { void load(); }, []);
+  if (loading) return <section className="admin-card"><div className="admin-empty">Loading queue health…</div></section>;
+  if (!health?.available) return <section className="admin-card"><div className="admin-card-head"><div><h2>MANePS detail queue</h2><p>Operational state of the durable detail-fetch pipeline.</p></div><button className="secondary" disabled={refreshing} onClick={() => void load(true)}><RefreshCw size={15}/> Refresh</button></div><div className="admin-empty">{health?.reason || 'Queue health is currently unavailable.'}</div></section>;
+  const counts = health.counts!;
+  const metrics = [
+    { label: 'Pending', value: counts.pending, detail: 'Waiting for a worker' },
+    { label: 'Processing', value: counts.processing, detail: 'Currently leased' },
+    { label: 'Completed', value: counts.completed, detail: 'Detail records fetched' },
+    { label: 'Dead-lettered', value: counts.dead, detail: 'Reached retry limit' },
+    { label: 'Expired leases', value: counts.expiredLeases, detail: 'Awaiting reclamation' },
+  ];
+  return <section className="admin-card">
+    <div className="admin-card-head"><div><h2>MANePS detail queue</h2><p>Queue counters, worker activity and retry state. Visible only to platform administrators.</p></div><button className="secondary" disabled={refreshing} onClick={() => void load(true)}><RefreshCw size={15}/> {refreshing ? 'Refreshing…' : 'Refresh'}</button></div>
+    <div className="storage-grid">{metrics.map(metric => <Metric key={metric.label} label={metric.label} value={metric.value} detail={metric.detail}/>)}</div>
+    <div className="storage-note"><Activity size={17}/><div><b>Worker and discovery status</b><p>Last queue activity: {queueTime(health.lastWorkerActivityAt)}. Oldest pending job: {queueTime(health.oldestPendingAt)}. Scan lease: {health.scanLease ? (health.scanLease.active ? 'Active' : 'Expired') + ' · expires ' + queueTime(health.scanLease.lockedUntil) : 'No scan lease recorded'}.</p><small>Snapshot checked {queueTime(health.checkedAt)}</small></div></div>
+    <div className="admin-card-head"><div><h2>Recent queue jobs</h2><p>Latest 10 records, ordered by last update.</p></div></div>
+    {health.recentJobs?.length ? <div className="table-wrap"><table><thead><tr><th>External ID</th><th>Status</th><th>Attempts</th><th>Last updated</th><th>Last error</th></tr></thead><tbody>{health.recentJobs.map(job => <tr key={job.externalId}><td><code>{job.externalId}</code></td><td><span className={`status ${job.status === 'completed' ? 'applied' : job.status === 'dead' ? 'declined' : 'neutral'}`}>{job.status}</span></td><td>{job.attempts}</td><td>{queueTime(job.updatedAt)}</td><td>{job.lastError || '—'}</td></tr>)}</tbody></table></div> : <div className="admin-empty">No detail jobs have been recorded yet.</div>}
+  </section>;
+}
+
 function StorageTab({ setNotice, canCleanup }: { setNotice: (s: string) => void; canCleanup: boolean }) {
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [cleaning, setCleaning] = useState(false);
